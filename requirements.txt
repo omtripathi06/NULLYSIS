@@ -1,0 +1,11 @@
+﻿streamlit==1.67.0
+pandas==3.1.1
+numpy==2.5.5
+scikit-learn==1.9.1
+requests==2.34.2
+beautifulsoup4==4.15.0
+joblib==1.6.0
+pydantic==2.14.4
+Pillow==13.0.0
+# Existing screenshot OCR path; EasyOCR runs on CPU when CUDA is unavailable.
+easyocr==1.7.2

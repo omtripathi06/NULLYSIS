@@ -1,0 +1,2011 @@
+import re
+import os
+import base64
+import json
+import hashlib
+import secrets
+import requests
+import xml.etree.ElementTree as ET
+from pathlib import Path
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from html import escape
+from urllib.parse import urljoin
+
+import streamlit as st
+import joblib
+from PIL import Image
+from bs4 import BeautifulSoup
+from src.intelligence_v2.integration import analyze_with_engine
+from src.intelligence_v2.service import run_investigation
+from src.intelligence_v2.core.schemas import AnalysisReport
+from src.intelligence_v2.image_scan import validate_image_bytes, assemble_ocr_lines
+from src.intelligence_v2.ocr import cached_ocr_languages, language_options, extract_ocr_text
+from src.intelligence_v2.url_scan import scan_url, URLScanError
+from src.intelligence_v2.core.cache import Cache
+from src.intelligence_v2.threat_knowledge import lookup_public_context, patterns_from_report
+from src.intelligence_v2.reporting import (country_names, country_record,
+    find_reporting_options, lookup_first_incident_teams, FIRST_COUNTRIES_SOURCE)
+from src.intelligence_v2.ui_presentation import (choose_home_advisory, official_reporting_search_url,
+    reporting_presentation, risk_intelligence_payload, risk_meter_html)
+
+
+# =========================================================
+# NULLYSIS — DIGITAL SAFETY & GLOBAL THREAT INTELLIGENCE
+# =========================================================
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+UNIFIED_MODEL_PATH = PROJECT_ROOT / "models" / "nullsyis_unified_engine.joblib"
+BRANDING_DIR = PROJECT_ROOT / "assets" / "branding"
+COUNTRY_NAMES = country_names()
+COUNTRY_CODES = ["IN"] + sorted(code for code in COUNTRY_NAMES if code != "IN")
+THRESHOLD = 0.55
+SAFETY_GUIDES_PATH = PROJECT_ROOT / "data" / "learning" / "safety_guides.json"
+HOME_ADVISORIES_PATH = PROJECT_ROOT / "data" / "learning" / "home_advisories.json"
+LOGO_SVG_PATH = BRANDING_DIR / "nullysis_logo.svg"
+FAVICON_SVG_PATH = BRANDING_DIR / "favicon.svg"
+THREAT_NETWORK_SVG_PATH = BRANDING_DIR / "threat_network.svg"
+LOGO_SVG_DATA_URI = "data:image/svg+xml;base64," + base64.b64encode(
+    LOGO_SVG_PATH.read_bytes()
+).decode("ascii")
+THREAT_NETWORK_DATA_URI = "data:image/svg+xml;base64," + base64.b64encode(
+    THREAT_NETWORK_SVG_PATH.read_bytes()
+).decode("ascii")
+
+st.set_page_config(
+    page_title="NULLYSIS | Global Intelligence",
+    page_icon=str(FAVICON_SVG_PATH),
+    layout="wide",
+    initial_sidebar_state="collapsed"
+)
+
+
+# =========================================================
+# DESIGN SYSTEM
+# =========================================================
+
+st.markdown("""
+<style>
+.stApp {
+    background: #F7F6F0;
+    color: #283B30;
+    font-family: 'DM Sans', sans-serif;
+}
+
+.block-container {
+    max-width: 1180px;
+    padding-top: 1.5rem;
+    padding-bottom: 4rem;
+}
+
+#MainMenu, footer {
+    visibility: hidden;
+}
+
+header[data-testid="stHeader"] {
+    background: transparent;
+}
+
+.brand {
+    font-family: 'Playfair Display', serif;
+    font-size: 32px;
+    font-weight: 700;
+    letter-spacing: 3px;
+    color: #283B30;
+}
+
+.brand-wordmark {
+    color: #283B30;
+    font-family: 'Playfair Display', serif;
+    font-size: 30px;
+    font-weight: 700;
+    letter-spacing: 2.5px;
+    line-height: 1.1;
+}
+
+div.st-key-brand_logo img {
+    animation: logo-enter .65s cubic-bezier(.2,.75,.25,1) both;
+    transition: transform .22s ease, filter .22s ease;
+}
+
+div.st-key-brand_logo img:hover {
+    transform: translateY(-2px) scale(1.025);
+    filter: drop-shadow(0 5px 8px #B3955530);
+}
+
+.gold {
+    color: #B39555;
+}
+
+.tagline {
+    font-size: 10px;
+    letter-spacing: 3px;
+    color: #898779;
+}
+
+.hero {
+    padding: 42px 38px 38px;
+    animation: reveal .65s ease-out both;
+    border: 1px solid #E5E0D4;
+    border-radius: 24px;
+    background: linear-gradient(125deg, #FFFEFA 0%, #F5F2E9 68%, #EEE9DC 100%);
+    box-shadow: 0 20px 55px #283B300A;
+}
+
+.hero-title {
+    font-family: 'Playfair Display', serif;
+    font-size: clamp(36px, 5vw, 64px);
+    line-height: 1.15;
+    color: #283B30;
+}
+
+.hero-gold {
+    color: #AC9055;
+    font-style: italic;
+}
+
+.hero-description {
+    color: #77796F;
+    font-size: 15px;
+    line-height: 1.8;
+    max-width: 680px;
+}
+
+.home-hero-title {
+    font-family: 'Playfair Display', serif;
+    font-size: clamp(38px, 5vw, 66px);
+    line-height: 1.08;
+    letter-spacing: -1.3px;
+    color: #20382A;
+    margin: 15px 0 17px;
+}
+
+.home-hero-copy {
+    color: #6D746A;
+    font-size: 16px;
+    line-height: 1.75;
+    max-width: 640px;
+    margin-bottom: 22px;
+}
+
+.threat-network-illustration {
+    display: block;
+    width: 100%;
+    height: auto;
+    filter: drop-shadow(0 18px 35px #283B3015);
+    animation: network-arrive .75s cubic-bezier(.2,.75,.25,1) both;
+}
+
+.home-actions [data-testid="stButton"] button { min-height: 48px; }
+.home-actions-secondary button { background: #FFFEFA; color: #344B3B; border-color: #CFC8B8; }
+
+.capability-strip { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-top: 1px solid #DED9CC; border-bottom: 1px solid #DED9CC; margin-top: 24px; }
+.capability-item { padding: 22px 24px 23px 0; transition: transform .22s ease, color .22s ease; }
+.capability-item + .capability-item { border-left: 1px solid #DED9CC; padding-left: 24px; }
+.capability-item:hover { transform: translateY(-3px); color: #314B39; }
+.capability-symbol { color: #A1844E; font-size: 20px; line-height: 1; margin-bottom: 12px; }
+.capability-title { color: #283B30; font-size: 17px; font-weight: 650; margin-bottom: 5px; }
+.capability-copy { color: #77796F; font-size: 13px; line-height: 1.55; }
+
+.security-advisory {
+    background: #FFFDF7;
+    border: 1px solid #E5D9BB;
+    border-left: 4px solid #B39555;
+    border-radius: 15px;
+    padding: 18px 20px;
+    box-shadow: 0 10px 30px #283B3008;
+    animation: reveal .45s ease-out both;
+}
+.security-advisory-label { color: #9A7B3D; font-size: 10px; font-weight: 700; letter-spacing: 1.7px; }
+.security-advisory h3 { color: #263B2D; font-family: 'Playfair Display', serif; font-size: 21px; margin: 5px 0 4px; }
+.security-advisory p { color: #6D746A; line-height: 1.6; margin: 0; }
+.security-advisory-foot { border-top: 1px solid #EAE4D6; margin-top: 13px; padding-top: 10px; color: #77796F; font-size: 12px; }
+.security-advisory-foot a { font-weight: 600; }
+div.st-key-dismiss_home_advisory button {
+    min-width: 40px;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    color: #526B55;
+    background: transparent;
+    border: 1px solid #E5D9BB;
+    font-size: 20px;
+    line-height: 1;
+}
+div.st-key-dismiss_home_advisory button:hover {
+    color: #263A2D;
+    background: #F0EADB;
+    border-color: #CFC19F;
+}
+
+.risk-intelligence {
+    border: 1px solid #E5E0D4;
+    border-radius: 17px;
+    background: linear-gradient(145deg, #FFFEFA, #F7F5EE);
+    padding: 20px 22px;
+    margin: 20px 0 12px;
+}
+.risk-intelligence-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.risk-eyebrow { color: #A1844E; font-size: 10px; font-weight: 700; letter-spacing: 1.8px; }
+.risk-level-label { color: #263B2D; font-family: 'Playfair Display', serif; font-size: 28px; margin-top: 3px; }
+.risk-index { display: flex; align-items: flex-end; flex-direction: column; gap: 2px; color: #77796F; font-size: 11px; }
+.risk-index strong { color: #263B2D; font-family: 'Playfair Display', serif; font-size: 25px; line-height: 1.1; }
+.risk-meter { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; margin: 13px 0 10px; }
+.risk-band { height: 34px; background: #E9E6DE; border-radius: 7px; display: flex; align-items: flex-end; padding: 0 8px 5px; position: relative; overflow: hidden; }
+.risk-band span { color: #77796F; font-size: 10px; position: relative; z-index: 1; }
+.risk-band.is-active:nth-child(1) { background: #DCE7D9; }
+.risk-band.is-active:nth-child(2) { background: #E6E7D3; }
+.risk-band.is-active:nth-child(3) { background: #EBDDBB; }
+.risk-band.is-active:nth-child(4) { background: #E8C9B4; }
+.risk-band.is-active:nth-child(5) { background: #DDB8B4; }
+.risk-footnote { color: #88877D; font-size: 11px; margin: 9px 0 0; line-height: 1.5; }
+.result-category { color: #9A7B3D; font-size: 11px; font-weight: 700; letter-spacing: 1.3px; text-transform: uppercase; margin: 18px 0 5px; }
+.result-explanation { color: #59645A; font-size: 15px; line-height: 1.6; margin: 0 0 18px; max-width: 850px; }
+.reporting-assistance { border-top: 1px solid #E5E0D4; padding-top: 18px; margin-top: 22px; }
+.reporting-assistance h4 { margin: 0 0 10px; }
+.response-team { background: #F5F3EB; border-left: 3px solid #B39555; border-radius: 5px 10px 10px 5px; padding: 10px 13px; margin: 8px 0; }
+.response-team a { font-size: 12px; }
+
+.eyebrow {
+    color: #A1844E;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 2.5px;
+    text-transform: uppercase;
+}
+
+.section-heading {
+    font-family: 'Playfair Display', serif;
+    font-size: 30px;
+    color: #283B30;
+}
+
+@keyframes reveal {
+    from {
+        opacity: 0;
+        transform: translateY(18px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+@keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: .35; }
+}
+
+@keyframes logo-enter {
+    from { opacity: 0; transform: translateY(5px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes network-arrive {
+    from { opacity: 0; transform: translateY(8px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+div[data-testid="stTabs"] [role="tablist"] { border-bottom: 1px solid #E5E0D4; gap: 5px; }
+div[data-testid="stTabs"] button[role="tab"] {
+    border-radius: 8px 8px 0 0;
+    padding: 10px 13px;
+    transition: color .18s ease, background-color .18s ease;
+}
+div[data-testid="stTabs"] button[role="tab"][aria-selected="true"] { color: #344B3B; background: #EEECE3; }
+
+@media (prefers-reduced-motion: reduce) {
+    div.st-key-brand_logo img {
+        animation: none;
+        transition: none;
+    }
+    .hero, .security-advisory, .threat-network-illustration { animation: none; }
+    .info-card, .stButton > button, .capability-item, div[data-testid="stTabs"] button[role="tab"] { transition: none; }
+}
+
+@media (max-width: 700px) {
+    .block-container { padding-left: 1rem; padding-right: 1rem; padding-top: .8rem; }
+    .hero { padding: 26px 20px 24px; border-radius: 18px; }
+    .home-hero-title { font-size: clamp(34px, 10vw, 48px); }
+    .home-hero-copy { font-size: 14px; }
+    div.st-key-home_hero [data-testid="stHorizontalBlock"] { flex-wrap: wrap; }
+    div.st-key-home_hero [data-testid="column"] { flex: 1 1 100% !important; width: 100% !important; min-width: 100% !important; }
+    .threat-network-illustration { margin-top: 10px; }
+    .capability-strip { grid-template-columns: 1fr; }
+    .capability-item, .capability-item + .capability-item { border-left: 0; padding: 16px 0; }
+    .capability-item + .capability-item { border-top: 1px solid #E5E0D4; }
+    .security-advisory { padding: 15px; }
+    .risk-intelligence { padding: 16px; }
+    .risk-band { height: 30px; padding-left: 5px; padding-right: 3px; }
+    .risk-band span { font-size: 9px; }
+    .risk-index strong { font-size: 22px; }
+}
+
+@media (max-width: 800px) {
+    .brand-wordmark { font-size: 18px; letter-spacing: 1px; white-space: nowrap; }
+    .tagline { display: none; }
+    div.st-key-brand_logo img { width: 58px !important; height: auto !important; }
+}
+
+.live-dot {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #77966A;
+    margin-right: 8px;
+    animation: pulse 1.8s infinite;
+}
+
+.info-card {
+    background: #FFFEFA;
+    border: 1px solid #E7E0D2;
+    border-radius: 13px;
+    padding: 21px;
+    transition: transform .25s ease, box-shadow .25s ease;
+    margin-bottom: 12px;
+}
+
+.info-card:hover {
+    transform: translateY(-4px);
+    box-shadow: 0 12px 26px #283B3012;
+}
+
+.stButton > button {
+    background: #344B3B;
+    color: white;
+    border: 1px solid #344B3B;
+    border-radius: 9px;
+    min-height: 45px;
+    font-weight: 600;
+}
+
+.stButton > button:hover {
+    background: #263A2D;
+    border-color: #263A2D;
+    color: white;
+}
+
+div[data-testid="stTextArea"] textarea {
+    background: #FFFEFA;
+    border: 1px solid #DEDACD;
+    border-radius: 12px;
+    color: #283B30;
+    font-family: 'DM Sans', sans-serif;
+    font-size: 14px;
+    padding: 15px;
+}
+
+div[data-testid="stSelectbox"] > div > div {
+    background: #FFFEFA;
+    border-color: #DEDACD;
+    border-radius: 9px;
+}
+
+div[data-testid="stMetric"] {
+    background: #FFFEFA;
+    border: 1px solid #E7E0D2;
+    padding: 16px;
+    border-radius: 11px;
+}
+
+div[data-testid="stExpander"] {
+    background: #FFFEFA;
+    border: 1px solid #E7E0D2;
+    border-radius: 10px;
+}
+
+div[data-testid="stVerticalBlockBorderWrapper"] {
+    background: #FFFEFA;
+    border-color: #E7E0D2;
+    border-radius: 13px;
+}
+
+.footer {
+    border-top: 1px solid #E5E1D5;
+    margin-top: 65px;
+    padding-top: 24px;
+    text-align: center;
+    color: #898779;
+    font-size: 10px;
+    letter-spacing: 2px;
+}
+
+a {
+    color: #526B55 !important;
+}
+
+</style>
+""", unsafe_allow_html=True)
+
+
+# =========================================================
+# MODEL
+# =========================================================
+
+@st.cache_resource
+def load_unified_engine():
+    return joblib.load(UNIFIED_MODEL_PATH)
+
+
+class _UnavailableCache:
+    """Network lookups may proceed without persistence if local storage fails."""
+    @staticmethod
+    def get(_key):
+        return None
+
+    @staticmethod
+    def set(_key, _value, ttl_hours=24):
+        return None
+
+
+@st.cache_resource(show_spinner=False)
+def load_intelligence_cache():
+    try:
+        return Cache(PROJECT_ROOT / "data" / "intelligence_v2_cache.sqlite3")
+    except Exception:
+        return _UnavailableCache()
+
+
+@st.cache_resource(show_spinner=False, max_entries=1)
+def load_muril_shadow_candidate(candidate_path, device="cpu"):
+    """Optional, lazy CPU-first loader for the research-only MuRIL candidate."""
+    from research.super_brain_v2.brain.inference import load_candidate
+    return load_candidate(Path(candidate_path), device=device)
+
+
+def run_optional_muril_shadow(text):
+    enabled = os.environ.get("NULLYSIS_ENABLE_MURIL_SHADOW", "").strip() == "1"
+    candidate_path = Path(os.environ.get(
+        "NULLYSIS_MURIL_CANDIDATE_PATH",
+        str(PROJECT_ROOT / "research" / "super_brain_v2" / "artifacts" / "muril_multitask_mtl"),
+    ))
+    device = os.environ.get("NULLYSIS_MURIL_DEVICE", "cpu").strip().lower()
+    if device not in {"cpu", "cuda"}:
+        device = "cpu"
+    from src.intelligence_v2.research_shadow import run_shadow_inference
+    return run_shadow_inference(
+        text, enabled=enabled, candidate_dir=candidate_path,
+        load_candidate=lambda: load_muril_shadow_candidate(str(candidate_path), device),
+    )
+
+
+def load_runtime_secrets():
+    """Read optional credentials from process env or Streamlit Cloud secrets."""
+    if os.environ.get("URLHAUS_AUTH_KEY"):
+        return
+    try:
+        key = st.secrets.get("URLHAUS_AUTH_KEY")
+    except Exception:
+        key = None
+    if key:
+        os.environ["URLHAUS_AUTH_KEY"] = str(key)
+
+
+def feature_enabled(name, default=False):
+    value = os.environ.get(name)
+    if value is None:
+        try:
+            value = st.secrets.get(name)
+        except Exception:
+            value = None
+    if value is None:
+        return bool(default)
+    return str(value).strip().casefold() in {"1", "true", "yes", "on"}
+
+
+def investigation_signature(text, source, actions):
+    payload = json.dumps({"text": text or "", "source": source or "pasted_text",
+                          "actions": sorted(actions or [])}, ensure_ascii=False, sort_keys=True)
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def _human_review_db_path():
+    explicit_db = os.environ.get("NULLYSIS_HUMAN_REVIEW_DB_PATH")
+    if explicit_db:
+        return Path(explicit_db)
+    explicit_queue = os.environ.get("NULLYSIS_FEEDBACK_QUEUE_PATH")
+    if explicit_queue:
+        return Path(explicit_queue).with_suffix(".sqlite3")
+    return PROJECT_ROOT / "data" / "feedback" / "human_review.sqlite3"
+
+
+def _submit_review_sample(text, *, uncertain, session_key, input_source="pasted_text", model_verdict=None):
+    """Write only an explicitly consented, redacted sample to durable local SQLite storage."""
+    from src.intelligence_v2.human_review import HumanReviewStore
+
+    store = HumanReviewStore(_human_review_db_path())
+    result = store.submit_sample(
+        text,
+        consent=True,
+        session_key=session_key,
+        input_source=input_source,
+        model_verdict_at_submission=model_verdict,
+        uncertain=uncertain,
+    )
+    # Keep JSONL queue compatibility when NULLYSIS_FEEDBACK_QUEUE_PATH is configured.
+    if os.environ.get("NULLYSIS_FEEDBACK_QUEUE_PATH"):
+        from research.super_brain_v2.brain.feedback import ReviewQueue
+        queue = ReviewQueue(Path(os.environ["NULLYSIS_FEEDBACK_QUEUE_PATH"]))
+        try:
+            queue.submit(text, consent=True, session_key=session_key, uncertain=uncertain)
+        except Exception:
+            pass
+    return result
+
+
+def _withdraw_review_sample(sample_hash, session_key):
+    from src.intelligence_v2.human_review import HumanReviewStore
+
+    store = HumanReviewStore(_human_review_db_path())
+    removed_db = store.withdraw_sample(sample_hash, session_key=session_key)
+    removed_jsonl = False
+    if os.environ.get("NULLYSIS_FEEDBACK_QUEUE_PATH"):
+        from research.super_brain_v2.brain.feedback import ReviewQueue
+        queue = ReviewQueue(Path(os.environ["NULLYSIS_FEEDBACK_QUEUE_PATH"]))
+        removed_jsonl = queue.delete_sample(sample_hash, session_key=session_key)
+    return bool(removed_db or removed_jsonl)
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def load_safety_guides():
+    import json
+    return json.loads(SAFETY_GUIDES_PATH.read_text(encoding="utf-8"))["guides"]
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def load_home_advisories():
+    return json.loads(HOME_ADVISORIES_PATH.read_text(encoding="utf-8"))["advisories"]
+
+
+def navigate_to_tab(tab_label):
+    st.session_state["main_tabs"] = tab_label
+
+
+def dismiss_home_advisory():
+    st.session_state["home_advisory_dismissed"] = True
+
+# =========================================================
+# ADVISORY SOURCES
+# =========================================================
+
+RSS_SOURCES = [
+    {
+        "name": "CISA — United States",
+        "region": "North America",
+        "url": "https://www.cisa.gov/cybersecurity-advisories/all.xml"
+    },
+    {
+        "name": "UK NCSC",
+        "region": "Europe",
+        "url": "https://www.ncsc.gov.uk/api/1/services/v1/all-rss-feed.xml"
+    },
+    {
+        "name": "JPCERT/CC — Japan",
+        "region": "Asia Pacific",
+        "country": "Japan",
+        "url": "https://www.jpcert.or.jp/english/rss/jpcert-en.rdf"
+    },
+    {
+        "name": "CERT-EU",
+        "region": "Europe",
+        "country": "EU institutions",
+        "url": "https://cert.europa.eu/publications/security-advisories-rss"
+    },
+    {
+        "name": "Centre for Cybersecurity Belgium",
+        "region": "Europe",
+        "country": "Belgium",
+        "url": "https://ccb.belgium.be/advisories.xml"
+    },
+    {
+        "name": "CERT Polska",
+        "region": "Europe",
+        "country": "Poland",
+        "url": "https://cert.pl/en/rss.xml"
+    }
+]
+RSS_SOURCES[0]["country"] = "United States"
+RSS_SOURCES[1]["country"] = "United Kingdom"
+
+
+def get_child_text(element, names):
+    """Get the first available child field from an RSS or Atom entry."""
+
+    for child in element.iter():
+        key = child.tag.split("}")[-1].lower()
+
+        if key in names:
+            if child.text and child.text.strip():
+                return child.text.strip()
+
+            if child.attrib.get("href"):
+                return child.attrib["href"]
+
+    return ""
+
+
+def parse_date(value):
+    """Parse common RSS and Atom date formats without inventing dates."""
+
+    if not value:
+        return None
+
+    try:
+        dt = parsedate_to_datetime(value)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt
+    except Exception:
+        pass
+
+    try:
+        dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt
+    except Exception:
+        return None
+
+
+@st.cache_data(ttl=900, show_spinner=False)
+def _fetch_one_rss_source(source):
+    response = requests.get(source["url"], timeout=(3, 8),
+                            headers={"User-Agent": "NULLYSIS/2.0 public advisory reader"})
+    response.raise_for_status()
+    root = ET.fromstring(response.content)
+    articles = []
+    for entry in root.iter():
+        if entry.tag.split("}")[-1].lower() not in {"item", "entry"}:
+            continue
+        title = get_child_text(entry, {"title"})
+        link = ""
+        for child in entry.iter():
+            if child.tag.split("}")[-1].lower() != "link":
+                continue
+            href = child.attrib.get("href")
+            rel = child.attrib.get("rel", "alternate")
+            if href and rel in {"alternate", ""}:
+                link = href
+                break
+            if child.text and child.text.strip():
+                link = child.text.strip()
+                break
+        if not title or not link.startswith(("https://", "http://")):
+            continue
+        raw_description = get_child_text(entry, {"description", "summary", "encoded"})
+        description = BeautifulSoup(raw_description, "html.parser").get_text(" ", strip=True)
+        parsed = parse_date(get_child_text(entry, {"pubdate", "published", "updated", "date"}))
+        articles.append({
+            "title": title[:300], "description": description[:450], "link": link,
+            "date": parsed.strftime("%d %b %Y, %H:%M UTC") if parsed else "Date not provided by source",
+            "published_at": parsed.isoformat() if parsed else None,
+            "timestamp": parsed.timestamp() if parsed else 0,
+            "source": source["name"], "publisher": source["name"],
+            "country": source.get("country", "Not supplied"), "region": source["region"],
+        })
+    return source["name"], articles
+
+
+@st.cache_data(ttl=900, show_spinner=False)
+def fetch_rss_advisories():
+    articles, source_errors = [], []
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        futures = {pool.submit(_fetch_one_rss_source, source): source for source in RSS_SOURCES}
+        for future in as_completed(futures):
+            try:
+                _, found = future.result()
+                articles.extend(found)
+            except Exception as error:
+                source_errors.append(f"{futures[future]['name']} ({type(error).__name__})")
+    articles.sort(key=lambda item: item["timestamp"], reverse=True)
+    return articles, source_errors, datetime.now(timezone.utc).isoformat()
+
+
+# =========================================================
+# CERT-IN — INDIA
+# =========================================================
+
+@st.cache_data(ttl=900, show_spinner=False)
+def fetch_certin(year=None):
+
+    articles = []
+
+    year = year or datetime.now(timezone.utc).year
+    url = f"https://www.cert-in.org.in/s2cMainServlet?pageid=PUBADVLIST02&year={year}"
+
+    try:
+        response = requests.get(
+            url,
+            timeout=15,
+            headers={"User-Agent": "Mozilla/5.0"}
+        )
+        response.raise_for_status()
+
+        soup = BeautifulSoup(response.text, "html.parser")
+
+        for anchor in soup.find_all("a", href=True):
+
+            text = anchor.get_text(" ", strip=True)
+
+            if f"CIAD-{year}-" not in text:
+                continue
+
+            link = urljoin(url, anchor["href"])
+
+            parent_text = anchor.parent.get_text(" ", strip=True)
+            date_match = re.search(r"\b([A-Z][a-z]+\s+\d{1,2},\s+\d{4})\b", parent_text)
+            parsed = parse_date(date_match.group(1)) if date_match else None
+            title = re.sub(r"\s+", " ", parent_text).strip()
+
+            articles.append({
+                "title": title[:300] or text,
+                "description": "Official CERT-In advisory. Open the source for its full scope, affected products and remediation steps.",
+                "link": link,
+                "date": parsed.strftime("%d %b %Y, %H:%M UTC") if parsed else "Date not provided by source",
+                "published_at": parsed.isoformat() if parsed else None,
+                "timestamp": parsed.timestamp() if parsed else 0,
+                "source": "CERT-In — India",
+                "publisher": "CERT-In",
+                "country": "India",
+                "region": "South Asia"
+            })
+
+    except Exception:
+        pass
+
+    return articles
+
+
+@st.cache_data(ttl=1800, show_spinner=False)
+def fetch_recent_scam_coverage():
+    """Search only generic scam patterns; never send any user's message or indicators."""
+    return lookup_public_context(
+        ["share_otp_pin", "credential_harvest", "advance_fee", "install_app"],
+        cache=Cache(), timeout=6,
+    )
+
+
+# =========================================================
+# INDICATOR EXTRACTION
+# =========================================================
+
+def extract_indicators(text):
+
+    urls = re.findall(
+        r'https?://[^\s<>"\']+|www\.[^\s<>"\']+',
+        text,
+        re.IGNORECASE
+    )
+
+    emails = re.findall(
+        r'\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b',
+        text
+    )
+
+    phones = re.findall(
+        r'(?<!\w)(?:\+91[\s-]?)?[6-9]\d{9}(?!\w)',
+        text
+    )
+
+    upi_ids = re.findall(
+        r'\b[a-zA-Z0-9._-]+@[a-zA-Z]{2,}\b',
+        text
+    )
+
+    return {
+        "URLs": list(dict.fromkeys(urls)),
+        "Phone numbers": list(dict.fromkeys(phones)),
+        "Email addresses": list(dict.fromkeys(emails)),
+        "UPI-like IDs": list(dict.fromkeys(upi_ids))
+    }
+
+
+# =========================================================
+# BEHAVIOURAL INTELLIGENCE — V1
+# =========================================================
+
+def analyse_message_behaviour(message, indicators=None):
+    """
+    Explain observable behaviour in a message.
+    This is a transparent heuristic layer, not proof of fraud or a probability.
+    """
+    text = re.sub(r"\s+", " ", message or "").strip()
+    lower = text.lower()
+    indicators = indicators or extract_indicators(text)
+
+    findings = []
+    safe_context = None
+
+    def add(level, title, evidence, explanation):
+        findings.append({
+            "level": level,
+            "title": title,
+            "evidence": evidence,
+            "explanation": explanation
+        })
+
+    # A direct request to disclose authentication secrets is a strong signal.
+    otp_request = re.search(
+        r"\b(share|send|tell|provide|forward|reply with)\b.{0,45}\b(otp|one[- ]time password|verification code|security code)\b"
+        r"|\b(otp|one[- ]time password|verification code|security code)\b.{0,45}\b(share|send|tell|provide|forward)\b",
+        lower
+    )
+    pin_request = re.search(
+        r"\b(share|send|tell|provide|enter|reveal)\b.{0,35}\b(up[iy]\s*pin|atm pin|card pin|password)\b",
+        lower
+    )
+    # A warning such as "do not share your OTP" is not a request to disclose it.
+    if otp_request and re.search(r"\b(?:do not|don't|never)\s+(?:ever\s+)?share\b", lower):
+        explicit_disclosure_request = re.search(
+            r"\b(send|tell|provide|forward|reply with)\b.{0,45}\b(otp|one[- ]time password|verification code|security code)\b",
+            lower
+        )
+        if not explicit_disclosure_request:
+            otp_request = None
+
+    if otp_request or pin_request:
+        match = otp_request or pin_request
+        add(
+            "critical",
+            "Request for confidential authentication information",
+            match.group(0),
+            "Legitimate services should not ask you to disclose an OTP, PIN or password to a person in a message."
+        )
+
+    # Upfront payment, recharge or release-fee patterns.
+    upfront = re.search(
+        r"\b(registration fees?|joining fees?|processing fees?|security deposits?|"
+        r"pay (?:a |the )?(?:fee|deposit|charge)|deposit (?:money|₹|rs\.?)|"
+        r"recharge (?:your|the) account|top[- ]?up (?:your|the) account|"
+        r"pay to (?:unlock|release|withdraw|activate)|withdrawal fee|"
+        r"unlock (?:your )?(?:earnings|account|tasks?))\b",
+        lower
+    )
+    if upfront:
+        add(
+            "critical",
+            "Upfront payment or money-release condition",
+            upfront.group(0),
+            "Requests to pay, deposit, recharge or pay a fee to access work or release supposed earnings are a high-risk pattern."
+        )
+
+    # Unrealistic / low-effort earning promises, including the reported 5-games/₹20k example.
+    activity = re.search(
+        r"\b(play|playing|games?|watch|watching|like|liking|rate|rating|"
+        r"review|reviews|click|clicking|follow|following|subscribe|"
+        r"complete|completing|tasks?|surveys?)\b",
+        lower
+    )
+    earning = re.search(
+        r"\b(earn|earning|make|income|paid|payment|receive|get|win|"
+        r"profit|salary)\b",
+        lower
+    )
+    amount = re.search(
+        r"(?:₹|rs\.?|inr)\s*\d[\d,]*(?:\.\d+)?\s*(?:k|lakh|lakhs)?"
+        r"|\b\d{1,3}(?:,\d{3})+(?:\.\d+)?\b"
+        r"|\b\d+(?:\.\d+)?\s*k\b",
+        lower
+    )
+    frequency = re.search(
+        r"\b(per day|a day|daily|every day|each day|per hour|hourly|"
+        r"per week|weekly|in one day)\b",
+        lower
+    )
+    if activity and earning and amount and frequency:
+        evidence = text[max(0, min(activity.start(), earning.start()) - 25):
+                       min(len(text), max(amount.end(), frequency.end()) + 25)]
+        add(
+            "high",
+            "Unusually high earnings promised for simple online activity",
+            evidence.strip(),
+            "The message links low-effort digital tasks to a specific recurring income promise. This is associated with task-earning scam patterns; the claim and platform need independent verification."
+        )
+
+    # Task/job offers with guaranteed income or easy-money language.
+    easy_money = re.search(
+        r"\b(guaranteed income|easy money|earn from home|work from home|"
+        r"no experience required|instant income|daily income)\b",
+        lower
+    )
+    if easy_money and (activity or earning):
+        add(
+            "elevated",
+            "Easy-income or task-work recruitment language",
+            easy_money.group(0),
+            "This wording can appear in legitimate advertising too, but should be checked for unrealistic promises, deposits, recruitment pressure and withdrawal conditions."
+        )
+
+    # Threats or artificial urgency, especially when paired with account/payment action.
+    urgency = re.search(
+        r"\b(within \d+ minutes?|immediately|urgent|final warning|"
+        r"account will be blocked|account will be suspended|"
+        r"connection will be disconnected|legal action|arrest warrant)\b",
+        lower
+    )
+    action_request = re.search(
+        r"\b(click|pay|verify|update|submit|call|download|install|"
+        r"transfer|send|share|reply)\b",
+        lower
+    )
+    if urgency and action_request:
+        add(
+            "high",
+            "Urgency or threat combined with a requested action",
+            (urgency.group(0) + " … " + action_request.group(0)),
+            "Pressure to act quickly can prevent independent verification. Check the request through the organisation's official app or website."
+        )
+
+    # Prize / reward claims tied to a fee or personal action.
+    prize = re.search(
+        r"\b(you (?:have )?won|you are the winner|congratulations.{0,35}(?:prize|reward|cash|gift)|"
+        r"claim your prize|lucky winner)\b",
+        lower
+    )
+    if prize and (upfront or action_request):
+        add(
+            "high",
+            "Prize or reward claim with a follow-up action",
+            prize.group(0),
+            "Unexpected prizes that require fees, payment, credentials or urgent action are a common fraud pattern."
+        )
+
+    # Suspicious link is a reason to inspect, not proof on its own.
+    if indicators.get("URLs"):
+        add(
+            "review",
+            "Link included in the message",
+            ", ".join(indicators["URLs"][:3]),
+            "A link is not automatically malicious. Its actual domain, redirects and reputation must be checked before trusting it."
+        )
+
+    # Recognise common neutral notification contexts only when stronger red flags are absent.
+    if not findings:
+        if re.search(r"\botp\b", lower) and re.search(
+            r"\b(do not share|don't share|never share|for login|verification code)\b", lower
+        ) and not re.search(r"\b(share|send|tell|provide|forward)\b.{0,35}\botp\b", lower):
+            safe_context = "A one-time code notification with a warning not to disclose the code."
+        elif re.search(r"\b(account|a/c)\b", lower) and re.search(
+            r"\b(credited|debited|has been credited|has been debited)\b", lower
+        ) and not re.search(r"\b(click|share|send|verify|pay|call)\b", lower):
+            safe_context = "A routine account transaction notification without an action request."
+        elif re.search(r"\b(parcel|package|shipment)\b", lower) and re.search(
+            r"\b(shipped|dispatched|expected delivery|out for delivery)\b", lower
+        ) and not re.search(r"\b(pay|fee|click|link|otp|verify)\b", lower):
+            safe_context = "A routine delivery-status update without a payment or credential request."
+        elif re.search(r"\belectricity bill\b", lower) and re.search(
+            r"\b(due|due date|bill amount)\b", lower
+        ) and not re.search(r"\b(disconnect|pay now|click|link|otp|verify)\b", lower):
+            safe_context = "A routine bill reminder without a threat or suspicious payment instruction."
+        elif re.search(r"\b(appointment is confirmed|appointment confirmed|reminder: your appointment)\b", lower):
+            safe_context = "A routine appointment confirmation."
+        elif re.search(r"\b(shortlisted|interview round|interview is scheduled)\b", lower) and not re.search(
+            r"\b(registration fee|joining fee|deposit|pay|recharge)\b", lower
+        ):
+            safe_context = "A routine recruitment update without an upfront payment request."
+
+    # Separate ordinary marketing from fraud where the text only contains a promotion.
+    promotional = bool(re.search(
+        r"\b(discount|off on|buy one get one|bogo|sale|special offer|"
+        r"shop now|new collection|newsletter|promotional offer)\b",
+        lower
+    ))
+    if promotional and not findings:
+        return {
+            "classification": "SPAM / PROMOTIONAL",
+            "level": "Low concern",
+            "summary": "Promotional language detected; no clear fraud behaviour is established by the supplied text.",
+            "findings": [],
+            "safe_context": None,
+            "next_steps": [
+                "Ignore or unsubscribe if the promotion is unwanted.",
+                "Do not follow links or provide payment details unless you independently trust the seller."
+            ],
+            "limitations": "This is a text-only assessment. It does not authenticate the sender, business or link."
+        }
+
+    critical_count = sum(item["level"] == "critical" for item in findings)
+    high_count = sum(item["level"] == "high" for item in findings)
+    elevated_count = sum(item["level"] == "elevated" for item in findings)
+
+    if critical_count or (high_count and any(
+        item["title"] == "Upfront payment or money-release condition" for item in findings
+    )):
+        classification = "FRAUD"
+        level = "High concern"
+        summary = "The message contains a strong high-risk behaviour pattern. Do not comply until independently verified."
+    elif high_count:
+        classification = "SUSPICIOUS"
+        level = "High concern"
+        summary = "The message contains a high-risk behavioural pattern. Investigate the offer and verify the organisation independently before acting."
+    elif elevated_count:
+        classification = "SUSPICIOUS"
+        level = "Elevated concern"
+        summary = "The message contains behaviour associated with scam patterns. More context and independent verification are needed."
+    elif findings:
+        classification = "NEEDS REVIEW"
+        level = "Review recommended"
+        summary = "An indicator needs checking, but the supplied text alone does not establish fraud."
+    elif safe_context:
+        classification = "BENIGN"
+        level = "Lower concern"
+        summary = safe_context
+    else:
+        classification = "INSUFFICIENT CONTEXT"
+        level = "Undetermined"
+        summary = "The supplied text does not contain enough evidence for a reliable safety conclusion."
+
+    if classification == "FRAUD INDICATORS":
+        next_steps = [
+            "Do not pay, deposit, recharge or share OTPs, PINs or passwords.",
+            "Verify the organisation using contact details from its official website or app.",
+            "If money or credentials have already been shared, contact the bank or service provider immediately."
+        ]
+    elif classification == "SUSPICIOUS":
+        next_steps = [
+            "Do not pay an upfront fee or deposit to access a job, task or promised earnings.",
+            "Check the company, platform and withdrawal terms independently.",
+            "Do not install an app or open a link supplied by an unverified sender."
+        ]
+    elif classification == "NO STRONG SCAM INDICATORS":
+        next_steps = [
+            "The wording looks consistent with a routine notification, but this does not authenticate the sender.",
+            "Use the official app or website if you need to take action."
+        ]
+    else:
+        next_steps = [
+            "Check the sender identity and any requested action through an independent official channel.",
+            "Do not share sensitive information or make a payment while uncertain."
+        ]
+
+    return {
+        "classification": classification,
+        "level": level,
+        "summary": summary,
+        "findings": findings,
+        "safe_context": safe_context,
+        "next_steps": next_steps,
+        "limitations": "This is a transparent text-pattern assessment, not a probability, verified attribution or live reputation check."
+    }
+
+
+# =========================================================
+# MULTILINGUAL IMAGE OCR
+# =========================================================
+
+OCR_MODEL_DIR = Path.home() / ".EasyOCR" / "model"
+
+@st.cache_resource(show_spinner=False, max_entries=1)
+def load_ocr_reader(language_codes, allow_download=False):
+    """Load EasyOCR once; model downloads require an explicit user choice."""
+    import easyocr
+    return easyocr.Reader(list(language_codes), gpu=False, download_enabled=allow_download)
+
+def extract_text_from_image(uploaded_file, language_codes, allow_download=False):
+    """
+    OCR with bounding-box grouping to preserve reading order and punctuation.
+    Retains sender phone numbers, email addresses, links and numbers in messages.
+    """
+    image_bytes = uploaded_file.getvalue()
+    return extract_ocr_text(
+        image_bytes,
+        language_codes,
+        lambda codes: load_ocr_reader(tuple(codes), allow_download),
+        mode=st.session_state.get("ocr_mode", "single"),
+    )
+
+
+# =========================================================
+# HEADER
+# =========================================================
+
+left, right = st.columns([1.5, 3])
+
+with left:
+    logo_col, name_col = st.columns([1, 2.6], vertical_alignment="center")
+    with logo_col:
+        with st.container(key="brand_logo"):
+            st.markdown(
+                f'<img src="{LOGO_SVG_DATA_URI}" alt="NULLYSIS N mark" width="96" height="76" style="object-fit:contain">',
+                unsafe_allow_html=True,
+            )
+    with name_col:
+        st.markdown('<div class="brand-wordmark">NULLYSIS</div><div class="tagline">SEE BEYOND THE MESSAGE</div>', unsafe_allow_html=True)
+
+with right:
+    country_col, india_col = st.columns([3, 1.1], vertical_alignment="bottom")
+    with india_col:
+        if st.button("🇮🇳 India", key="pinned_india", help="Quickly switch reporting guidance to India.", width="stretch"):
+            st.session_state["reporting_country"] = "IN"
+    with country_col:
+        st.selectbox("Reporting country", options=COUNTRY_CODES,
+            format_func=lambda code: f"{COUNTRY_NAMES[code]} ({code})",
+            key="reporting_country", help="Search all ISO-listed countries. India is always available with the pinned button.",
+            label_visibility="collapsed")
+
+st.divider()
+
+
+# =========================================================
+# NAVIGATION
+# =========================================================
+
+TAB_HOME = "⌂  Home"
+TAB_INVESTIGATE = "⌕  Investigate"
+TAB_URL_SCAN = "↗  Scan a URL"
+TAB_REPORTING = "◎  Reporting directory"
+TAB_INTELLIGENCE = "◈  Global Intelligence"
+TAB_LEARN = "▤  Learn & Protect"
+home_tab, investigate_tab, url_scan_tab, reporting_tab, intelligence_tab, learn_tab = st.tabs([
+    TAB_HOME, TAB_INVESTIGATE, TAB_URL_SCAN, TAB_REPORTING, TAB_INTELLIGENCE, TAB_LEARN
+], default=TAB_HOME, key="main_tabs", on_change="rerun")
+
+
+# =========================================================
+# HOME
+# =========================================================
+
+with home_tab:
+    advisory_rows = load_home_advisories()
+    if "home_advisory" not in st.session_state:
+        st.session_state["home_advisory"] = choose_home_advisory(advisory_rows)
+        st.session_state["home_advisory_dismissed"] = False
+    advisory = st.session_state.get("home_advisory")
+    country_code = st.session_state.get("reporting_country", "IN")
+    if advisory and not st.session_state.get("home_advisory_dismissed", False):
+        with st.container(key="home_advisory"):
+            advisory_col, close_col = st.columns([9, 0.6], vertical_alignment="top")
+            with advisory_col:
+                st.markdown(
+                    f'<div class="security-advisory"><div class="security-advisory-label">'
+                    f'SECURITY ADVISORY · {advisory["category"]}</div>'
+                    f'<h3>{advisory["heading"]}</h3><p>{advisory["message"]}</p>'
+                    '<div class="security-advisory-foot">India: Cybercrime Helpline <strong>1930</strong> · '
+                    '<a href="https://cybercrime.gov.in/" target="_blank" rel="noopener noreferrer">Official portal</a>'
+                    '</div></div>', unsafe_allow_html=True,
+                )
+                if country_code != "IN":
+                    country_name = COUNTRY_NAMES.get(country_code, country_code)
+                    search_url = official_reporting_search_url(country_name)
+                    st.caption("For other locations, search for your country's official cybercrime reporting authority.")
+                    st.link_button("Search official reporting options", search_url, width="content")
+            with close_col:
+                st.button("×", key="dismiss_home_advisory", help="Dismiss this advisory for this session.",
+                          on_click=dismiss_home_advisory)
+
+    with st.container(key="home_hero"):
+        hero_copy, hero_visual = st.columns([1, 1.2], gap="large", vertical_alignment="center")
+        with hero_copy:
+            st.markdown(
+                '<div class="eyebrow">DIGITAL SAFETY INTELLIGENCE</div>'
+                '<div class="home-hero-title">See beyond<br>the message.</div>'
+                '<p class="home-hero-copy">Connect suspicious messages, links and impersonated identities to clear, evidence-led next steps.</p>',
+                unsafe_allow_html=True,
+            )
+            with st.container(key="home_actions", horizontal=True, horizontal_alignment="left", vertical_alignment="center", gap="small"):
+                st.button("Start investigation", key="home_start_investigation", type="primary", icon=":material/search:",
+                          on_click=navigate_to_tab, args=(TAB_INVESTIGATE,))
+                with st.container(key="home_actions_secondary"):
+                    st.button("Scan a URL", key="home_scan_url", icon=":material/link:",
+                              on_click=navigate_to_tab, args=(TAB_URL_SCAN,))
+            st.caption("Message evidence stays distinct from public-source checks.")
+        with hero_visual:
+            st.markdown(
+                f'<img class="threat-network-illustration" src="{THREAT_NETWORK_DATA_URI}" alt="A world map linking evidence markers for suspicious links, impersonated identities, phishing email and phone scams">',
+                unsafe_allow_html=True,
+            )
+
+    st.markdown(
+        '<div class="capability-strip" aria-label="NULLYSIS capabilities">'
+        '<article class="capability-item"><div class="capability-symbol">⌕</div><div class="capability-title">Read the message</div><div class="capability-copy">Understand the request, pressure and evidence in context.</div></article>'
+        '<article class="capability-item"><div class="capability-symbol">↗</div><div class="capability-title">Check a link safely</div><div class="capability-copy">Inspect indicators without loading page content or scripts.</div></article>'
+        '<article class="capability-item"><div class="capability-symbol">◎</div><div class="capability-title">Find a response path</div><div class="capability-copy">See relevant reporting routes and practical next steps.</div></article>'
+        '</div>', unsafe_allow_html=True,
+    )
+
+    st.markdown("<br>", unsafe_allow_html=True)
+    st.markdown('<div class="eyebrow">GLOBAL SITUATIONAL AWARENESS</div>', unsafe_allow_html=True)
+    st.markdown('<div class="section-heading">Know what is happening.</div>', unsafe_allow_html=True)
+    st.write("Explore current advisories from public cybersecurity agencies and technical response teams.")
+    st.button("Explore global advisories", key="home_open_intelligence", icon=":material/public:",
+              on_click=navigate_to_tab, args=(TAB_INTELLIGENCE,))
+
+
+# =========================================================
+# INVESTIGATE
+# =========================================================
+
+with investigate_tab:
+
+    # Apply OCR text before the keyed text-area widget is created.
+    # Streamlit does not allow changing a widget's own session-state key
+    # after that widget has been instantiated in the current run.
+    if "pending_ocr_text" in st.session_state:
+        st.session_state["investigation_message"] = st.session_state.pop(
+            "pending_ocr_text"
+        )
+        st.session_state["investigation_source"] = "screenshot_ocr"
+        st.session_state["ocr_extraction_notice"] = "OCR extracted this text locally. Review and correct it before analysis; links, characters and numbers may be misread."
+
+    st.markdown(
+        '<div class="eyebrow">MESSAGE INVESTIGATION</div>',
+        unsafe_allow_html=True
+    )
+
+    st.markdown(
+        '<div class="section-heading">Look beyond the message.</div>',
+        unsafe_allow_html=True
+    )
+    st.write(
+        "Paste a message or extract text from a screenshot, then analyse the text and its indicators."
+    )
+
+    text_column, image_column = st.columns([3, 1], gap="medium")
+
+    with text_column:
+        message = st.text_area(
+            "Extracted text from screenshot (review and edit before analysis)" if st.session_state.get("investigation_source") == "screenshot_ocr" else "Write or paste your message",
+            height=210,
+            placeholder="Type or paste a suspicious SMS, WhatsApp message or email...",
+            key="investigation_message",
+            max_chars=50000,
+        )
+
+    with image_column:
+        st.markdown("#### Add image")
+        uploaded_image = st.file_uploader(
+            "Optional screenshot",
+            type=["png", "jpg", "jpeg", "webp", "bmp"],
+            accept_multiple_files=False,
+            max_upload_size=10,
+            help="Upload one screenshot containing the message."
+        )
+
+        image_validation = None
+        if uploaded_image is not None:
+            image_bytes = uploaded_image.getvalue()
+            image_validation = validate_image_bytes(image_bytes)
+            if image_validation["valid"]:
+                st.image(image_bytes, caption="Screenshot held in memory for this session", width="stretch", alt="Uploaded message screenshot")
+                st.caption(f"Validated {image_validation['format']} · {image_validation['width']}×{image_validation['height']} · {image_validation['bytes']:,} bytes")
+            else:
+                st.error(image_validation["reason"], title="Image not processed")
+
+            cached_languages = cached_ocr_languages(OCR_MODEL_DIR)
+            allow_ocr_download = st.checkbox(
+                "Allow EasyOCR to download missing free language models",
+                value=False,
+                key="ocr_allow_model_download",
+                help="Optional. EasyOCR downloads missing model weights from the official EasyOCR GitHub release. No download occurs unless you check this and choose a language that needs it.",
+            )
+            choices = language_options(OCR_MODEL_DIR)
+            labels = [choice["label"] for choice in choices]
+            ocr_language_label = st.selectbox(
+                "Image text language",
+                options=labels,
+                index=0,
+                key="ocr_language",
+                help="Automatic compares available English and Hindi recognition. Mixed mode reads both scripts together. Other languages are not offered because no other model is configured.",
+            )
+            selected_ocr = next(choice for choice in choices if choice["label"] == ocr_language_label)
+            effective_languages = selected_ocr["languages"]
+            if selected_ocr["mode"] == "auto":
+                effective_languages = cached_languages or ("en", "hi")
+            missing_models = [code for code in effective_languages if code not in cached_languages]
+            model_names = {"en": "English", "hi": "Hindi"}
+            if cached_languages:
+                cached_names = ", ".join(model_names[code] for code in cached_languages)
+                st.caption(f"Cached locally: {cached_names}. Model files are read from {OCR_MODEL_DIR}; uploaded screenshots are not saved by NULLYSIS.")
+            else:
+                st.caption("No English or Hindi OCR model is cached on this device.")
+            if missing_models:
+                missing_names = ", ".join(model_names[code] for code in missing_models)
+                st.caption(f"This choice requires a free {missing_names} model download from the official EasyOCR release.")
+
+            st.session_state["ocr_mode"] = selected_ocr["mode"]
+            if st.button("Extract text from screenshot", width="stretch",
+                          disabled=not image_validation["valid"] or (bool(missing_models) and not allow_ocr_download)):
+                st.session_state.pop("ocr_extraction_notice", None)
+                try:
+                    with st.spinner(
+                        "Reading the screenshot locally..."
+                    ):
+                        language_codes = effective_languages
+                        extracted_text = extract_text_from_image(
+                            uploaded_image, language_codes, allow_download=allow_ocr_download
+                        ).strip()
+
+                    if extracted_text:
+                        st.session_state["pending_ocr_text"] = extracted_text
+                        st.rerun()
+                    else:
+                        st.warning(
+                            "No readable text was found. Try a clearer image or another language."
+                        )
+                except ImportError:
+                    st.error(
+                        "Optional OCR is unavailable because EasyOCR is not installed. You can paste the message text instead."
+                    )
+                except (FileNotFoundError, RuntimeError) as error:
+                    st.error(f"The selected OCR model could not be loaded ({type(error).__name__}). No image text was inferred; paste the message or select another language.")
+                except Exception as error:
+                    message = str(error).lower()
+                    if "model" in message and ("missing" in message or "download" in message or "not found" in message):
+                        st.error("The selected OCR language model is not available locally. Select a language with cached models or explicitly enable the model download. The screenshot was not saved by NULLYSIS.")
+                    else:
+                        st.error(f"OCR could not process this image ({type(error).__name__}). Try a clearer screenshot or another language. The screenshot was not saved by NULLYSIS.")
+            if st.session_state.get("ocr_extraction_notice"):
+                st.success(st.session_state["ocr_extraction_notice"])
+        else:
+            st.caption("No image? Just write or paste your message.")
+
+    action_labels = {
+        "received_only": "Only received the message",
+        "clicked_link": "Clicked a link",
+        "entered_credentials": "Entered a password or login details",
+        "shared_personal_info": "Entered personal or identity details",
+        "shared_payment_details": "Entered card or banking details",
+        "shared_otp": "Shared an OTP",
+        "shared_upi_pin": "Shared a UPI/PIN",
+        "installed_apk": "Installed an app/APK",
+        "paid_money": "Transferred or paid money",
+    }
+    selected_actions = st.multiselect(
+        "What have you done so far? (optional)", options=list(action_labels),
+        format_func=lambda value: action_labels[value],
+        help="This changes the safety steps shown. Leave blank if you only received the message.",
+        key="investigation_actions",
+    )
+    country_code = st.session_state.get("reporting_country", "IN")
+    source_code = st.session_state.get("investigation_source", "pasted_text")
+    st.caption(f"National reporting guidance: {COUNTRY_NAMES.get(country_code, country_code)}. No postal code is needed.")
+    with st.expander("Privacy and external lookups", expanded=False):
+        st.write("Message text and model predictions are processed locally and are not saved in the analysis cache. Generic scam-pattern labels may be sent to GDELT for public article discovery; raw message text and extracted personal indicators are not sent. Extracted domains and claimed organisation names may be sent to RDAP/Wikidata, and a URL may be sent to URLhaus when configured. OpenPhish's public feed is downloaded and matched locally. Uploaded images remain in session memory and OCR runs locally. Missing OCR models download only if you enable that option. Country code may be sent to FIRST.org to find listed incident-response teams; no message or personal information is sent to that directory.")
+
+
+    analyse_clicked = st.button("Analyse Message →", width="stretch", key="analyse_investigation")
+    if analyse_clicked:
+        if not message.strip():
+            st.warning("Please enter a message or extract text from an image.")
+        elif not UNIFIED_MODEL_PATH.is_file():
+            st.error("The unified intelligence engine is not installed. The analysis could not run.")
+        else:
+            try:
+                load_runtime_secrets()
+                with st.spinner("Reviewing message evidence…"):
+                    engine = load_unified_engine()
+                    cache = load_intelligence_cache()
+                    investigation = run_investigation(
+                        engine=engine, mode="message", text=message,
+                        user_actions=selected_actions, country=country_code,
+                        enable_network=True, cache=cache, input_source=source_code,
+                        include_model_diagnostics=feature_enabled("NULLYSIS_ENABLE_MODEL_DIAGNOSTICS"),
+                        include_research_shadow=feature_enabled("NULLYSIS_ENABLE_MURIL_SHADOW"),
+                    )
+                    if investigation.get("status") == "error":
+                        raise RuntimeError("central investigation service returned an error")
+                    report = AnalysisReport.model_validate(investigation["analysis"])
+                    results = investigation["model_signals"]["production_unified"]["heads"]
+                    shadow = investigation["model_signals"].get(
+                        "muril_research_shadow", {"status": "disabled", "production_verdict": None}
+                    )
+                    diagnostic_models = investigation["model_signals"].get("diagnostic_models")
+                st.session_state["last_investigation"] = {
+                    "signature": investigation_signature(message, source_code, selected_actions),
+                    "report": report, "model_signals": results,
+                    "research_shadow": shadow, "diagnostic_models": diagnostic_models,
+                    "investigation": investigation, "public_context": None,
+                }
+            except Exception as error:
+                st.error(f"Analysis could not complete ({type(error).__name__}). Please retry; no result was saved.",
+                         title="Investigation unavailable")
+
+    current_signature = investigation_signature(message, source_code, selected_actions)
+    result_state = st.session_state.get("last_investigation")
+    if result_state and result_state.get("signature") != current_signature:
+        st.session_state.pop("last_investigation", None)
+        st.session_state.pop("feedback_consent", None)
+        result_state = None
+
+    if result_state:
+        report = result_state["report"]
+        results = result_state["model_signals"]
+        risk = report.risk
+        risk_payload = risk_intelligence_payload(risk, report)
+        country_name = COUNTRY_NAMES.get(country_code, country_code)
+        reporting = find_reporting_options(country_code)
+        first_teams = ({} if reporting.get("routes") else lookup_first_incident_teams(country_code))
+        reporting_view = reporting_presentation(country_name, reporting, first_teams)
+        response = report.response
+        if response.get("country") != country_code:
+            from src.intelligence_v2.layers.l7_response import respond
+            l3_result = report.layers["L3"].findings[0]
+            response = respond(risk, l3_result, selected_actions, country_code)
+
+        st.divider()
+        st.markdown("### Investigation result")
+        st.html(risk_meter_html(risk_payload))
+        with st.container(border=True):
+            st.markdown(f"## {risk['verdict']}")
+            st.markdown(f'<div class="result-category">{escape(risk_payload["category"])}</div>', unsafe_allow_html=True)
+            st.markdown(f'<p class="result-explanation">{escape(risk_payload["reason"])}</p>', unsafe_allow_html=True)
+            evidence_quotes = []
+            for observed in risk.get("observed_evidence", []):
+                for span in observed.get("evidence_spans", []):
+                    quote = str(span.get("text", "")).strip()
+                    if quote and quote not in evidence_quotes:
+                        evidence_quotes.append(quote)
+            if evidence_quotes:
+                st.markdown("**What stood out in the message**")
+                for quote in evidence_quotes[:3]:
+                    st.text(f'“{quote}”')
+            st.markdown("**What to do next**")
+            for step in response.get("recommended_steps", [])[:3]:
+                st.markdown(f"- {step}")
+
+            st.markdown('<div class="reporting-assistance"><h4>Reporting assistance</h4></div>', unsafe_allow_html=True)
+            if reporting.get("routes"):
+                route = reporting_view["route"]
+                if country_code == "IN":
+                    st.markdown("**India cybercrime helpline · 1930**")
+                    st.link_button("Open the official cybercrime portal", "https://cybercrime.gov.in/", width="stretch")
+                else:
+                    st.markdown(f'**{route["name"]}**')
+                    if route.get("contact"):
+                        st.write(f'Official cybercrime/fraud helpline: {route["contact"]}')
+                    if route.get("email"):
+                        st.write(f'Official reporting email: {route["email"]}')
+                    if route.get("website"):
+                        st.link_button(f'Open {route["name"]} reporting service', route["website"], width="stretch")
+                    if route.get("source_url"):
+                        st.caption(f'Official source · verified {route.get("verification_date") or "date unavailable"}: {route["source_url"]}')
+            else:
+                teams = reporting_view.get("teams", [])
+                if teams:
+                    st.markdown("**FIRST-listed technical incident-response teams**")
+                    st.caption("These contacts handle technical incident response; they are not police complaint services.")
+                    for team in teams[:3]:
+                        with st.container(key=f'first_team_{country_code}_{team.get("team", team["name"])}'):
+                            st.markdown(f'<div class="response-team"><strong>{escape(team["name"])}</strong></div>', unsafe_allow_html=True)
+                            if team.get("phone"):
+                                st.write(f'Listed phone: {team["phone"]}')
+                            if team.get("email"):
+                                st.write(f'Listed email: {team["email"]}')
+                            if team.get("website"):
+                                st.link_button("Open technical team site", team["website"], width="content")
+                            st.caption(f'Listed in FIRST · {team.get("source_url") or "https://www.first.org/members/teams/"}')
+            st.link_button(f'Find official scam reporting assistance in {country_name}',
+                           reporting_view["search_url"], width="stretch")
+
+        # Public research is a separate, opt-in panel. Queries use only generic
+        # pattern labels, never the submitted text or extracted indicators.
+        public_patterns = patterns_from_report(report)
+        if public_patterns:
+            with st.expander("Related public guidance", expanded=False):
+                st.caption("General pattern research, separate from message evidence. A related headline does not confirm an incident or campaign connection.")
+                public_context = result_state.get("public_context")
+                if public_context is None:
+                    if st.button("Search public guidance by pattern", key="message_public_research"):
+                        with st.spinner("Searching public reports using pattern labels only…"):
+                            result_state["public_context"] = lookup_public_context(
+                                public_patterns, cache=load_intelligence_cache())
+                        public_context = result_state["public_context"]
+                if public_context:
+                    for explanation in public_context.get("explanations", []):
+                        st.write(explanation)
+                    for article in public_context.get("articles", []):
+                        st.markdown(f"**{article['title']}**")
+                        st.caption(f"{article.get('publisher', 'Publisher unavailable')} · {article.get('date_label', 'Date unavailable')} · {article.get('classification', 'Related coverage')}")
+                        st.caption(article.get("summary", "Headline relevance only; details were not independently verified."))
+                        st.link_button("Open source article", article["url"], key=f"message_article_{hashlib.sha256(article['url'].encode()).hexdigest()[:12]}")
+                    if not public_context.get("articles"):
+                        st.caption(public_context.get("message", "No matching public coverage is available."))
+
+        queued_hash = st.session_state.get("feedback_sample_hash")
+        queued_signature = st.session_state.get("feedback_sample_signature")
+        feedback_open = bool(queued_hash or st.session_state.get("feedback_consent", False))
+        with st.expander("Optional feedback for human review", expanded=feedback_open):
+            if not feature_enabled("NULLYSIS_ENABLE_FEEDBACK_QUEUE", default=False):
+                st.caption("Feedback submission is disabled in this deployment. Routine analysis does not store the submitted message.")
+            else:
+                st.write("NULLYSIS does not save messages for routine analysis. If you opt in, a redacted copy is added to this app instance's pending review queue for up to 30 days. It is not a verified label and is never used for automatic training.")
+                if queued_hash:
+                    if queued_signature == current_signature:
+                        st.success("Your sample is queued as pending review; it has not been labelled or used for training.")
+                    else:
+                        st.info("A previous sample from this session is still pending. Withdraw it before sharing another sample.")
+                    if st.button("Withdraw my pending sample", key="feedback_withdraw"):
+                        st.session_state["feedback_withdrawn"] = _withdraw_review_sample(
+                            queued_hash, st.session_state.get("feedback_session_key", ""))
+                        st.session_state.pop("feedback_sample_hash", None)
+                        st.session_state.pop("feedback_sample_signature", None)
+                        if st.session_state["feedback_withdrawn"]:
+                            st.success("Your pending sample was withdrawn.")
+                        else:
+                            st.info("The pending sample was already removed or is no longer available.")
+                else:
+                    consent = st.checkbox("I consent to share a redacted copy for human review", key="feedback_consent")
+                    if st.button("Request human review", key="feedback_submit", disabled=not consent):
+                        try:
+                            if "feedback_session_key" not in st.session_state:
+                                st.session_state["feedback_session_key"] = secrets.token_urlsafe(24)
+                            feedback = _submit_review_sample(
+                                message, uncertain=risk["verdict"] in {"SUSPICIOUS", "INSUFFICIENT EVIDENCE"},
+                                session_key=st.session_state["feedback_session_key"],
+                                input_source=source_code,
+                                model_verdict=risk["verdict"],
+                            )
+                            if feedback["status"] == "queued_for_human_review":
+                                st.session_state["feedback_sample_hash"] = feedback["sample_sha256"]
+                                st.session_state["feedback_sample_signature"] = current_signature
+                                st.rerun()
+                            elif feedback["status"] == "duplicate_not_added":
+                                st.info("An equivalent redacted sample is already in the pending queue.")
+                        except Exception as error:
+                            st.error(f"Feedback could not be queued ({type(error).__name__}). Your analysis result is unchanged.")
+
+        if os.environ.get("NULLYSIS_DEV_DIAGNOSTICS", "").strip() == "1":
+            from app.dev_diagnostics import render as render_dev_diagnostics
+            render_dev_diagnostics(st, results, report, risk, result_state.get("research_shadow"))
+    elif st.session_state.get("feedback_sample_hash"):
+        st.info("A previously shared redacted sample remains pending. It is not a verified label or training data.")
+        if st.button("Withdraw my pending sample", key="feedback_withdraw"):
+            removed = _withdraw_review_sample(
+                st.session_state["feedback_sample_hash"],
+                st.session_state.get("feedback_session_key", ""),
+            )
+            st.session_state.pop("feedback_sample_hash", None)
+            st.session_state.pop("feedback_sample_signature", None)
+            st.success("Pending sample withdrawn." if removed else "Pending sample was already removed.")
+
+
+
+with url_scan_tab:
+    st.divider()
+    st.markdown("### Scan a URL")
+    st.write("Check one link without pasting the message. NULLYSIS checks public DNS, redirects using HEAD requests, TLS, domain registration and available threat feeds. It never loads page content or runs scripts.")
+    with st.expander("Privacy and scan limits", expanded=False):
+        st.caption("The URL hostname may be sent to public DNS and RDAP. HEAD requests send the URL path to redirect hosts. URL reputation may use configured sources. Do not scan a URL you do not want disclosed to those services.")
+    with st.form("standalone_url_scan_form", border=False):
+        url_to_scan = st.text_input("URL to scan", placeholder="https://example.com/path", key="standalone_url")
+        claimed_organisation = st.text_input("Claimed organisation (optional)", placeholder="Enter the name shown in the message", key="url_claimed_org")
+        scan_submitted = st.form_submit_button("Scan URL", width="stretch")
+    if scan_submitted:
+        st.session_state.pop("standalone_url_scan_error", None)
+        st.session_state.pop("standalone_url_scan_report", None)
+        try:
+            with st.spinner("Checking DNS, redirects, TLS and available threat sources…"):
+                load_runtime_secrets()
+                investigation = run_investigation(
+                    engine=load_unified_engine(), mode="url", url=url_to_scan,
+                    claimed_organisation=claimed_organisation,
+                    country=st.session_state.get("reporting_country", "IN"),
+                    enable_network=True, cache=load_intelligence_cache(),
+                )
+                result = investigation.get("url_scan") or {}
+                st.session_state["standalone_url_investigation"] = investigation
+                if result.get("status") in {"invalid", "unavailable", "not_run"}:
+                    st.session_state["standalone_url_scan_error"] = result.get("error") or result.get("reason") or "URL scan was unavailable."
+                else:
+                    st.session_state["standalone_url_scan_report"] = result
+                patterns = ["click_link"] if result.get("overall") == "source_listed_match" else []
+                st.session_state["standalone_url_context"] = lookup_public_context(
+                    patterns, cache=load_intelligence_cache()) if patterns else None
+                st.session_state["standalone_url_reporting"] = find_reporting_options(
+                    st.session_state.get("reporting_country", "IN"))
+        except URLScanError as error:
+            st.session_state["standalone_url_scan_error"] = str(error)
+        except Exception as error:
+            st.session_state["standalone_url_scan_error"] = f"The scan could not complete ({type(error).__name__}). No page content was executed."
+    if st.session_state.get("standalone_url_scan_error"):
+        st.error(st.session_state["standalone_url_scan_error"], title="URL scan unavailable")
+    scan_report = st.session_state.get("standalone_url_scan_report")
+    if scan_report:
+        if scan_report["overall"] == "source_listed_match":
+            st.error("A threat source listed this exact URL. Check the source match and retrieval time below.", title="Threat source match")
+        elif scan_report["dns"]["status"] == "blocked_private_or_reserved":
+            st.warning("The URL resolved to a private or reserved address. No HTTP request was made.", title="Scan blocked")
+        else:
+            st.info("No confirmed threat-feed match was returned. This is inconclusive and does not mean the URL is safe.", title="Inconclusive scan")
+        dns_col, tls_col, reputation_col = st.columns(3)
+        dns_col.metric("Public DNS", scan_report["dns"]["status"].replace("_", " ").title())
+        tls_col.metric("TLS", scan_report["tls"]["status"].replace("_", " ").title())
+        reputation_col.metric("Threat match", "Listed" if scan_report["overall"] == "source_listed_match" else "None confirmed")
+        with st.expander("Advanced scan evidence", expanded=False):
+            st.markdown("**DNS**")
+            if scan_report["dns"].get("addresses"):
+                st.write(", ".join(scan_report["dns"]["addresses"]))
+            else:
+                st.write(scan_report["dns"].get("detail") or scan_report["dns"].get("error") or scan_report["dns"]["status"])
+            st.markdown("**Redirects (HEAD only)**")
+            if scan_report["redirects"]["chain"]:
+                for hop in scan_report["redirects"]["chain"]:
+                    st.write(f"{hop.get('status_code', hop.get('status'))}: {hop['url']}")
+            else:
+                st.write(scan_report["redirects"]["status"])
+            st.markdown("**TLS certificate**")
+            st.write(scan_report["tls"].get("certificate") or scan_report["tls"]["status"])
+            st.markdown("**Threat sources**")
+            if scan_report["reputation"]["findings"]:
+                for item in scan_report["reputation"]["findings"]:
+                    source_status=item.get("status", "unknown").replace("_", " ").title()
+                    st.write(f"{item.get('source', 'Source')}: {source_status} · retrieved {item.get('retrieved_at', 'time unavailable')}")
+            else:
+                st.write(scan_report["reputation"]["status"])
+            st.markdown("**Domain registration**")
+            st.write(scan_report["identity"]["findings"] or scan_report["identity"]["status"])
+            if scan_report.get("lookalike_hint"):
+                st.warning(scan_report["lookalike_hint"]["assessment"], title="Name comparison is inconclusive")
+            for limitation in scan_report["limitations"]:
+                st.caption(limitation)
+            st.caption(f"Checked at {scan_report['retrieved_at']} · Page content fetched: {scan_report['safety']['page_content_fetched']} · Scripts executed: {scan_report['safety']['javascript_executed']}")
+        with st.expander("Related public guidance", expanded=False):
+            # A blocked URL (for example a private/reserved address) does not
+            # need public pattern lookup, so this context is intentionally None.
+            url_context = st.session_state.get("standalone_url_context") or {}
+            if url_context.get("explanations"):
+                for explanation in url_context["explanations"]:
+                    st.write(explanation)
+            for article in url_context.get("articles", []):
+                st.markdown(f"**[{article['title']}]({article['url']})** · {article['publisher']} · {article['date_label']}")
+                st.caption(f"{article['classification']} · {article['headline_kind'].replace('_', ' ')} · {article['summary']}")
+            if not url_context.get("articles"):
+                st.caption(url_context.get("message", "No related public guidance is available."))
+        url_reporting = st.session_state.get("standalone_url_reporting", {})
+        if url_reporting.get("area"):
+            st.caption(f"Postal lookup area: {url_reporting['area']} · This is a location hint, not a police-jurisdiction determination.")
+        for route in url_reporting.get("routes", []):
+            st.markdown(f"**{route['name']}** · [Open reporting page]({route['website']})")
+            if route.get("contact"):
+                st.write(f"Contact: {route['contact']}")
+            st.caption(f"{route['method']} Source: [{route['source']}]({route['source_url']}).")
+        for route in url_reporting.get("discovered", []):
+            st.markdown(f"**{route['name']}** · [Open candidate page]({route['website']})")
+            if route.get("contact"):
+                st.caption(f"Number in search-result snippet: {route['contact']} · not independently verified; confirm on the linked agency page.")
+            st.caption(f"{route['method']} Candidate found dynamically; verify details on the linked page before use.")
+        if url_reporting.get("message"):
+            st.info(url_reporting["message"])
+        if url_reporting.get("errors"):
+            st.caption("Local reporting lookup was incomplete; no contact details were inferred.")
+
+
+with reporting_tab:
+    st.markdown('<div class="eyebrow">GLOBAL DIRECTORY</div>', unsafe_allow_html=True)
+    st.markdown('<div class="section-heading">Official reporting contacts</div>', unsafe_allow_html=True)
+    country_code = st.session_state.get("reporting_country", "IN")
+    row = country_record(country_code)
+    if row:
+        st.markdown(f"### {row['country']} ({row['iso2']})")
+        st.caption("National contact information is shown without requiring a postal code. Verified sources and review dates are included.")
+        national = row["national_cybercrime_agency"]
+        if row["coverage_status"] == "verified_national_route":
+            st.markdown(f"**National reporting agency**  \n{national['value']}")
+            st.markdown(f"**Complaint/report website**  \n[{row['complaint_website']['value']}]({row['complaint_website']['value']})")
+            helpline = row["cybercrime_fraud_helpline"]
+            if helpline["value"]:
+                st.markdown(f"**Cybercrime/fraud helpline**  \n{helpline['value']}")
+            elif helpline["status"] == "not_published":
+                st.markdown("**Helpline**  \nNo helpline is published in the cited directory source.")
+            else:
+                st.markdown("**Helpline**  \nNo verified national helpline is currently listed.")
+            email = row["official_reporting_email"]
+            if email["value"]:
+                st.markdown(f"**Official reporting email**  \n[{email['value']}](mailto:{email['value']})")
+            elif email["status"] == "not_published":
+                st.markdown("**Official reporting email**  \nThe official source says no email contact is published for this route.")
+            else:
+                st.markdown("**Official reporting email**  \nNo verified national reporting email is currently listed.")
+            if row.get("reporting_method"):
+                st.write(row["reporting_method"])
+            st.caption(f"Verified {row.get('verification_date') or 'date unavailable'} · Source: [{national['source_url']}]({national['source_url']})")
+            for extra in row.get("additional_routes", []):
+                with st.container(border=True):
+                    st.markdown(f"**{extra['name']}** · {extra.get('role', '')}")
+                    if extra.get("contact"):
+                        st.write(f"Contact: {extra['contact']}")
+                    st.markdown(f"[Open official page]({extra['website']})")
+                    st.caption(f"Verified {extra.get('verification_date') or 'date unavailable'} · [Source]({extra.get('source_url') or extra['website']})")
+        else:
+            st.info("No verified national cybercrime reporting contact is currently maintained for this country. This does not mean the country has no service; NULLYSIS will not guess an agency or contact.")
+            for field_name, label in [("national_cybercrime_agency", "Agency"), ("cybercrime_fraud_helpline", "Helpline"),
+                                      ("official_reporting_email", "Email"), ("complaint_website", "Complaint website")]:
+                field = row[field_name]
+                if field.get("value"):
+                    st.write(f"{label}: {field['value']}")
+                else:
+                    st.caption(f"{label}: not verified in the current directory")
+
+        technical_contacts = row.get("technical_response_contacts", [])
+        if technical_contacts:
+            st.markdown("#### Technical incident-response contact")
+            st.caption("This is a FIRST-listed national/government technical response team. It is not necessarily a public scam-reporting or police service; the listing is not independently verified by NULLYSIS.")
+            for contact in technical_contacts:
+                with st.container(border=True):
+                    st.markdown(f"**{contact['name']}**")
+                    if contact.get("email"):
+                        st.markdown(f"Email: [{contact['email']}](mailto:{contact['email']})")
+                    if contact.get("phone"):
+                        st.write(f"Phone: {contact['phone']}")
+                    if contact.get("website"):
+                        st.markdown(f"[Team website]({contact['website']})")
+                    st.caption(f"Listed in FIRST public team directory · retrieved {contact.get('retrieved_on', 'date unavailable')} · [Source]({contact['source_url']})")
+
+        st.divider()
+        st.markdown("#### Technical incident-response teams")
+        st.caption("Optional FIRST directory lookup. These are technical response contacts, not necessarily police or citizen complaint services.")
+        if st.button("Check FIRST incident-response teams", key="check_first_teams"):
+            with st.spinner("Checking the public incident-response directory…"):
+                st.session_state["first_team_result"] = {
+                    "country": row["iso2"],
+                    "result": lookup_first_incident_teams(row["iso2"]),
+                }
+        first_state = st.session_state.get("first_team_result", {})
+        if first_state.get("country") == row["iso2"]:
+            result = first_state["result"]
+            if result["status"] == "available":
+                for team in result["teams"]:
+                    st.markdown(f"**{team['name']}**")
+                    if team.get("phone") or team.get("contact"):
+                        st.write(f"Phone: {team.get('contact') or team.get('phone')}")
+                    if team.get("email"):
+                        st.write(f"Email: {team['email']}")
+                    if team.get("website"):
+                        st.markdown(f"[Team website]({team['website']})")
+                    st.caption(f"{team['role_note']} · [FIRST source]({team['source_url']})")
+            elif result["status"] == "unavailable":
+                st.caption("FIRST could not be reached. National routes above remain available; no contact was inferred.")
+            else:
+                st.caption("No matching national/government incident-response team is listed in FIRST for this country.")
+
+    roster_rows = [country_record(item) for item in COUNTRY_CODES]
+    verified_count = sum(1 for item in roster_rows if item["coverage_status"] == "verified_national_route")
+    portal_count = sum(1 for item in roster_rows if item["coverage_status"] == "verified_national_route" and item["complaint_website"].get("value"))
+    helpline_count = sum(1 for item in roster_rows if item["cybercrime_fraud_helpline"].get("value"))
+    reporting_email_count = sum(1 for item in roster_rows if item["official_reporting_email"].get("value"))
+    technical_country_count = sum(1 for item in roster_rows if item.get("technical_response_contacts"))
+    st.divider()
+    st.caption(f"Coverage: {len(COUNTRY_CODES)} ISO-listed country/area records · {verified_count} manually source-reviewed national complaint routes · {portal_count} verified complaint portals · {helpline_count} published helpline contacts · {reporting_email_count} verified national reporting emails · {len(COUNTRY_CODES) - verified_count} records without a verified national route. FIRST lists technical response teams in {technical_country_count} countries; these are not citizen-reporting contacts. A field marked unverified does not mean no service exists. Roster source: [FIRST.org country API]({FIRST_COUNTRIES_SOURCE}).")
+
+
+# =========================================================
+# GLOBAL INTELLIGENCE
+# =========================================================
+
+with intelligence_tab:
+
+    st.markdown(
+        '<div class="eyebrow">WORLDWIDE CYBERSECURITY MONITOR</div>',
+        unsafe_allow_html=True
+    )
+
+    st.markdown(
+        '<div class="section-heading">Global Threat Intelligence</div>',
+        unsafe_allow_html=True
+    )
+
+    st.markdown(
+        '<span class="live-dot"></span>'
+        '<span style="color:#77796F;font-size:12px;">'
+        'Official source feeds · 15-minute cache'
+        '</span>',
+        unsafe_allow_html=True
+    )
+
+    st.write(
+        "Published security advisories, vulnerabilities, "
+        "phishing campaigns, malware and emerging digital threats."
+    )
+
+    if st.button("↻ Refresh intelligence"):
+
+        fetch_rss_advisories.clear()
+        fetch_certin.clear()
+        fetch_recent_scam_coverage.clear()
+        st.rerun()
+
+    if intelligence_tab.open:
+        with st.spinner("Retrieving published advisories..."):
+            rss_articles, source_errors, advisories_refreshed_at = fetch_rss_advisories()
+            indian_articles = fetch_certin()
+            scam_coverage = fetch_recent_scam_coverage()
+    else:
+        rss_articles, source_errors, advisories_refreshed_at, indian_articles = [], [], None, []
+        scam_coverage = {"status": "not_loaded", "articles": [], "message": "Open Global Intelligence to retrieve recent public reports."}
+
+    all_articles = indian_articles + rss_articles
+
+    # Deduplicate without inventing or altering headlines.
+    seen = set()
+    unique_articles = []
+
+    for item in all_articles:
+
+        key = item["link"].strip().lower()
+
+        if key and key not in seen:
+            seen.add(key)
+            unique_articles.append(item)
+
+    unique_articles.sort(
+        key=lambda item: item["timestamp"],
+        reverse=True
+    )
+
+    st.divider()
+
+    metric1, metric2 = st.columns(2)
+
+    with metric1:
+        st.metric("Advisories retrieved", len(unique_articles))
+
+    with metric2:
+        working_sources = (len(RSS_SOURCES) - len(source_errors)) + int(bool(indian_articles)) + int(scam_coverage.get("status") == "available")
+        st.metric("Source groups available", working_sources)
+
+    if scam_coverage.get("retrieved_at"):
+        st.caption(f"Official feeds refreshed {advisories_refreshed_at or 'date unavailable'} · Pattern coverage refreshed {scam_coverage['retrieved_at']}. Generic searches only; no submitted message text or identifiers are sent.")
+    elif advisories_refreshed_at:
+        st.caption(f"Feeds last retrieved: {advisories_refreshed_at}")
+
+    st.markdown('<div class="section-heading">Recent scam and incident coverage</div>', unsafe_allow_html=True)
+    st.caption("These are related public headlines, not verified links to the message being investigated. Article bodies are not fetched by this search.")
+    if scam_coverage.get("articles"):
+        for article in scam_coverage["articles"][:8]:
+            with st.container(border=True):
+                st.subheader(article["title"])
+                st.caption(f"{article['publisher']} · Publisher country: {article.get('country', 'Not identified')} · {article.get('date_label', 'Publication date not supplied')}")
+                st.write(article["summary"])
+                st.link_button("Open original article ↗", article["url"])
+    else:
+        st.info(scam_coverage.get("message", "No related public coverage is available right now."))
+
+    selected_region = st.selectbox(
+        "Filter by region",
+        [
+            "All regions",
+            "South Asia",
+            "North America",
+            "Europe",
+            "Asia Pacific"
+        ]
+    )
+
+    search_term = st.text_input(
+        "Search advisories",
+        placeholder="Search a threat, vulnerability or keyword..."
+    )
+
+    visible = unique_articles
+
+    if selected_region != "All regions":
+
+        visible = [
+            item for item in visible
+            if item["region"] == selected_region
+        ]
+
+    if search_term.strip():
+
+        term = search_term.strip().lower()
+
+        visible = [
+            item for item in visible
+            if term in item["title"].lower()
+            or term in item["description"].lower()
+        ]
+
+    st.markdown(
+        '<div class="section-heading">Latest published advisories</div>',
+        unsafe_allow_html=True
+    )
+
+    if not visible:
+
+        st.warning(
+            "No advisories are currently available for this filter. "
+            "Try another region or check the official source websites."
+        )
+
+    else:
+
+        for item in visible[:25]:
+
+            # Native Streamlit card: no raw HTML rendering.
+            with st.container(border=True):
+
+                st.caption(
+                    f"{item['source']}  ·  {item['region']}"
+                )
+
+                st.subheader(item["title"])
+
+                if item["description"]:
+
+                    st.write(item["description"])
+
+                else:
+
+                    st.write(
+                        "Open the original source for full advisory details."
+                    )
+
+                st.caption(
+                    f"Published: {item['date']}"
+                )
+
+                st.link_button(
+                    "Read original advisory ↗",
+                    item["link"]
+                )
+
+    if source_errors:
+
+        st.caption(
+            "Some sources could not be reached during this refresh: "
+            + ", ".join(source_errors)
+        )
+
+    st.caption(
+        "Advisories are retrieved from the named publishers. "
+        "NULLYSIS does not independently verify reported incidents. "
+        "Feed availability and coverage may vary."
+    )
+
+
+# =========================================================
+# LEARN & PROTECT
+# =========================================================
+
+with learn_tab:
+
+    st.markdown(
+        '<div class="eyebrow">DIGITAL SAFETY KNOWLEDGE</div>',
+        unsafe_allow_html=True
+    )
+
+    st.markdown(
+        '<div class="section-heading">Learn. Recognise. Protect.</div>',
+        unsafe_allow_html=True
+    )
+
+    st.write("Short practical guides. Each guide links to official advice; reporting routes vary by country.")
+    for guide in load_safety_guides():
+        with st.expander(guide["title"]):
+            st.markdown("**How it works**")
+            st.write(guide["how_it_works"])
+            st.markdown("**Warning signs**")
+            for sign in guide["warning_signs"]:
+                st.markdown(f"- {sign}")
+            st.markdown("**Prevent it**")
+            st.write(guide["prevent"])
+            st.markdown("**If this has already happened**")
+            st.write(guide["if_happened"])
+            st.markdown("**Official sources**")
+            for source in guide["sources"]:
+                st.markdown(f"- [{source['name']}]({source['url']})")
+
+
+if feature_enabled("NULLYSIS_ENABLE_REVIEWER_CONSOLE", default=False):
+    # Streamlit may put this script's directory on sys.path as ``app`` during
+    # AppTest. Importing ``app.review_console`` can then resolve this executing
+    # script again and duplicate globally keyed elements. Load the sibling module.
+    from review_console import render as render_review_console
+    render_review_console(st)
+
+
+# =========================================================
+# FOOTER
+# =========================================================
+
+st.markdown("""
+<div class="footer">
+    NULLYSIS · SEE BEYOND THE MESSAGE
+    <br><br>
+    AI-POWERED DIGITAL SAFETY INTELLIGENCE
+    <br><br>
+    AI ASSESSMENTS ARE NOT VERIFIED PROOF.
+</div>
+""", unsafe_allow_html=True)

@@ -1,0 +1,86 @@
+﻿__pycache__/
+*.py[cod]
+.venv/
+.venv-*/
+venv/
+.env
+.env.*
+!.env.example
+**/__pycache__/
+**/.venv/
+**/.venv-*/
+**/venv/
+**/.cache/
+
+.streamlit/secrets.toml
+
+data/raw/*
+data/processed/*
+data/external/*
+data/evaluation/*
+data/*.sqlite3
+data/*.sqlite3-*
+data/feedback/*
+**/*.db
+**/*.sqlite
+**/*.sqlite3
+**/*.sqlite3-*
+**/*-wal
+**/*-shm
+
+# Local human-review test/production databases and SQLite WAL/SHM sidecars.
+hr_*/
+**/human_review.sqlite3
+**/human_review.sqlite3-*
+*.sqlite3-shm
+*.sqlite3-wal
+models/candidates/human_review_runs/
+
+# Local credentials, certificates and exported account secrets.
+secrets.toml
+credentials.json
+service-account*.json
+*.pem
+*.p12
+*.pfx
+*.key
+
+models/*
+!models/.gitkeep
+!models/nullsyis_unified_engine.joblib
+
+# Local training artifacts and rollback snapshots are never part of deployment.
+rollback/
+app/app backup.py
+research/super_brain_v2/.venv-training/
+research/super_brain_v2/.cache/
+research/super_brain_v2/data/difraud_sms/raw/
+research/super_brain_v2/artifacts/*/model.safetensors
+research/super_brain_v2/artifacts/*/retrieval.safetensors
+research/super_brain_v2/artifacts/muril_multitask/
+research/super_brain_v2/artifacts/muril_multitask_mtl/
+
+# Historical bundles, duplicate one-shot payload and row-level evaluation errors
+# stay in the local project inventory and are not part of a public deployment.
+_archive/
+NULLYSIS_V2_OneShot/
+NULLYSIS_INTELLIGENCE_AUDIT.zip
+NULLYSIS_L2_Development_Package.zip
+reports/global_spamshield_test_errors.csv
+reports/scamshield_validation_errors.csv
+reports/intelligence_v2/INSTALL_SUMMARY.txt
+
+# Local research/evaluation outputs are not application runtime inputs.
+/reports/
+/research/
+/requirements-training.txt
+/L2_README.txt
+/scripts/build_final_registries.py
+/scripts/evaluate_decision_overhaul.py
+/scripts/manage_human_review.py
+/scripts/train_clean_rights_candidate.py
+/scripts/update_country_directory.py
+
+.ipynb_checkpoints/
+.DS_Store
+Thumbs.db

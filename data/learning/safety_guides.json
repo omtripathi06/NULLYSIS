@@ -1,0 +1,104 @@
+{
+  "schema_version": 1,
+  "guides": [
+    {
+      "id": "phishing",
+      "title": "Phishing and fake links",
+      "how_it_works": "An unexpected message imitates a service you use, then sends you to a lookalike sign-in page or harmful download. The sender name and logo can be copied.",
+      "warning_signs": ["Unexpected password, delivery or security problem", "A shortened, misspelled or unrelated link domain", "A request to sign in, pay or act before you can verify"],
+      "prevent": "Open the official app or type a known website address yourself. Do not use the phone number or link in the unexpected message. Turn on multi-factor authentication where available.",
+      "if_happened": "If you only clicked, close the page and do not download or enter details. If you entered a password, change it from the official site and change any reused password. If a file was downloaded, do not open it; use the device's security tools to check the device.",
+      "sources": [{"name": "CISA: Recognize and report phishing", "url": "https://www.cisa.gov/secure-our-world/recognize-and-report-phishing"}, {"name": "FTC: What to do if you were scammed", "url": "https://consumer.ftc.gov/articles/what-do-if-you-were-scammed"}]
+    },
+    {
+      "id": "otp_upi",
+      "title": "OTP, PIN and UPI payment fraud",
+      "how_it_works": "A caller or message may pose as a buyer, bank worker or support agent and persuade you to reveal a code, approve a collect request, scan a QR code or install a payment app. A UPI PIN authorizes a payment; it is not needed to receive money.",
+      "warning_signs": ["Someone asks you to read out an OTP or UPI PIN", "A QR code or collect request is described as a way to receive a refund or prize", "Pressure to approve a request you did not start"],
+      "prevent": "Never share OTPs or PINs. Read the payee and amount in your own payment app before authorizing anything. Decline unexpected collect requests and contact your bank using its official app or card number.",
+      "if_happened": "Contact your bank/payment provider immediately to block or dispute the transaction. In India, call 1930 promptly for financial cyber fraud and report at cybercrime.gov.in. Preserve transaction IDs and screenshots.",
+      "sources": [{"name": "NPCI: Fraud awareness", "url": "https://www.npci.org.in/fraud-awareness"}, {"name": "NPCI: UPI FAQs", "url": "https://www.npci.org.in/what-we-do/upi/faqs"}, {"name": "India National Cyber Crime Reporting Portal", "url": "https://cybercrime.gov.in/"}]
+    },
+    {
+      "id": "bank_kyc",
+      "title": "Banking and KYC scams",
+      "how_it_works": "A scammer claims your account, card or KYC will be suspended and directs you to a fake form, phone number or app to collect credentials, card details or a one-time code.",
+      "warning_signs": ["An urgent account-block or KYC deadline in an unsolicited message", "Requests for full card details, PIN, password or OTP", "A request to install an APK or remote-support app to keep the account open"],
+      "prevent": "Check account status only in the bank's official app or by calling the number printed on your card or statement. Do not install software sent by a caller.",
+      "if_happened": "Call the bank using a trusted number, freeze affected cards or digital banking access, change credentials from a clean device and dispute unauthorized transactions. Report through your country's official fraud route.",
+      "sources": [{"name": "NPCI: Fraud awareness", "url": "https://www.npci.org.in/fraud-awareness"}, {"name": "FTC: What to do if you were scammed", "url": "https://consumer.ftc.gov/articles/what-do-if-you-were-scammed"}]
+    },
+    {
+      "id": "utility_impersonation",
+      "title": "Electricity and utility impersonation",
+      "how_it_works": "Someone claims service will be disconnected immediately unless you pay through a link, QR code, gift card, cryptocurrency or a payment account they provide.",
+      "warning_signs": ["Same-day shutoff threat from an unexpected caller or text", "Demand for an unusual payment method or barcode", "Pressure not to hang up and independently check the bill"],
+      "prevent": "Use the contact details on a recent bill or the utility's official website. Review the account balance yourself and do not pay a caller through an unfamiliar method.",
+      "if_happened": "Contact the utility and payment provider using trusted details. Ask the payment provider whether it can stop or reverse the transfer. Preserve the message, bill and transaction receipt.",
+      "sources": [{"name": "FTC: Utility company impersonation scams", "url": "https://consumer.ftc.gov/articles/scammers-pretend-your-utility-company"}, {"name": "FTC: What to do if you were scammed", "url": "https://consumer.ftc.gov/articles/what-do-if-you-were-scammed"}]
+    },
+    {
+      "id": "job_advance_fee",
+      "title": "Fake jobs and advance-fee offers",
+      "how_it_works": "A fake recruiter promises easy income, then asks for an application, training or equipment fee, sends a fake cheque, or asks you to move money or reship goods.",
+      "warning_signs": ["Guaranteed high income for simple tasks", "Upfront payment to get hired or unlock earnings", "A cheque followed by instructions to send some money back"],
+      "prevent": "Verify the employer through its independently found official careers page. Do not pay to receive a job or forward money for a new employer. Treat money displayed in an app as unverified until it is actually available in your account.",
+      "if_happened": "Contact your bank if you deposited a cheque or sent money. Stop communicating, secure accounts that shared identity details and report the ad on the job platform and to an official consumer-fraud agency.",
+      "sources": [{"name": "FTC: Job scams", "url": "https://consumer.ftc.gov/articles/job-scams"}, {"name": "FTC: Task scams", "url": "https://consumer.ftc.gov/consumer-alerts/2024/11/task-scams-create-illusion-making-money"}]
+    },
+    {
+      "id": "parcel_delivery",
+      "title": "Parcel and delivery fraud",
+      "how_it_works": "A text says a parcel is delayed, postage is due or delivery details need correction. Its link can lead to a copycat page asking for personal or card details.",
+      "warning_signs": ["A delivery you were not expecting", "A small fee or address confirmation requested through a text link", "A domain that does not match the carrier or retailer"],
+      "prevent": "Check tracking from the retailer's order page or by entering the tracking number on the carrier's official site. Do not use links in an unsolicited delivery text.",
+      "if_happened": "If you entered card details, contact the card issuer and ask about locking or replacing the card. Change any exposed password and report the text to your mobile carrier or local reporting channel.",
+      "sources": [{"name": "FTC: USPS delivery text scam warning", "url": "https://consumer.ftc.gov/consumer-alerts/2025/04/think-text-message-usps-it-could-be-scam"}, {"name": "FTC: What to do if you were scammed", "url": "https://consumer.ftc.gov/articles/what-do-if-you-were-scammed"}]
+    },
+    {
+      "id": "investment_task",
+      "title": "Investment, crypto and task scams",
+      "how_it_works": "A group or app shows fake profits from investing, trading or repetitive online tasks. It may allow a small early withdrawal, then demand more deposits, fees or taxes to release a larger balance.",
+      "warning_signs": ["Guaranteed returns or no-risk claims", "A request to pay more to withdraw your own balance", "A new contact offering secret investment tips or asking you to move a conversation to a private group"],
+      "prevent": "Do not send money based on screenshots or a chat group's testimonials. Verify firms with the relevant financial regulator using a URL you find independently. Never pay an extra release fee to recover alleged investment profits.",
+      "if_happened": "Stop deposits and contact the bank, card provider or exchange used. Save wallet addresses, transaction hashes and messages. Be wary of recovery services that ask for an upfront fee.",
+      "sources": [{"name": "FTC: Investment scams", "url": "https://consumer.ftc.gov/articles/investment-scams"}, {"name": "FTC: Task scams", "url": "https://consumer.ftc.gov/consumer-alerts/2024/11/task-scams-create-illusion-making-money"}]
+    },
+    {
+      "id": "government_police_impersonation",
+      "title": "Government and police impersonation",
+      "how_it_works": "A caller or message claims you are under investigation, owe a fine or must move money to a 'safe' account. Caller ID, documents and badge numbers can be faked.",
+      "warning_signs": ["Threats of arrest, deportation or account seizure unless you pay now", "Instructions to keep the call secret or transfer funds to protect them", "Payment requested by gift card, cryptocurrency or a courier"],
+      "prevent": "End the contact and call the agency using a number from its official website. A real agency can explain a process without you transferring funds to a caller's account.",
+      "if_happened": "Tell your bank or payment provider immediately and request a fraud review. Preserve the caller number, messages and receipts. Report through the official national route; do not send the suspect caller more information.",
+      "sources": [{"name": "FTC: Government imposter scams", "url": "https://consumer.ftc.gov/consumer-alerts/2018/07/government-imposter-scams"}, {"name": "INTERPOL: Contact with the public", "url": "https://www.interpol.int/Who-we-are/Member-countries/National-Central-Bureaus-NCBs"}]
+    },
+    {
+      "id": "malicious_apps",
+      "title": "Malicious APKs and remote-access apps",
+      "how_it_works": "A person posing as support or a bank asks you to install an app outside a trusted store, enable accessibility or screen-sharing permissions, or keep a remote-access session open while signing in.",
+      "warning_signs": ["An APK sent by chat or a request to disable device protections", "Requests for screen sharing, accessibility or SMS permissions unrelated to the app", "A caller directing each tap while you open banking or payment apps"],
+      "prevent": "Install apps from official stores, check the publisher and requested permissions, keep device security features on, and never grant remote control to an unsolicited caller.",
+      "if_happened": "Disconnect the device from the network, use a different trusted device to contact your bank and change exposed credentials. Remove the app and seek help from the device maker or a trusted technician; if money moved, report it immediately.",
+      "sources": [{"name": "CERT-In: Android dropper and sideloading advisory", "url": "https://www.cert-in.org.in/s2cMainServlet?VACODE=CIVA-2024-2174&pageid=PUBVA01"}, {"name": "CISA: Secure our world", "url": "https://www.cisa.gov/secure-our-world"}]
+    },
+    {
+      "id": "identity_account_compromise",
+      "title": "Identity theft and account compromise",
+      "how_it_works": "Stolen identity details or passwords can be reused to take over email, social, shopping or financial accounts, reset other passwords, or attempt new accounts in your name.",
+      "warning_signs": ["Password-reset or login alerts you did not request", "Unknown recovery email, phone number, device or transaction", "Friends receive messages from you that you did not send"],
+      "prevent": "Secure your email account first, use unique passwords and multi-factor authentication, review recovery methods, and avoid sending identity documents through unexpected links.",
+      "if_happened": "Use the service's official account-recovery flow, change the exposed password and reused passwords, sign out unknown sessions, and tell your bank if financial data may be exposed. Follow your country's identity-theft reporting process.",
+      "sources": [{"name": "FTC: Recover from identity theft", "url": "https://consumer.ftc.gov/consumer-alerts/2024/09/how-recover-identity-theft"}, {"name": "FTC: What to do if you were scammed", "url": "https://consumer.ftc.gov/articles/what-do-if-you-were-scammed"}]
+    },
+    {
+      "id": "after_exposure_or_loss",
+      "title": "What to do after clicking, sharing details or losing money",
+      "how_it_works": "Fast containment can limit access and preserve options for your bank or authorities. Recovery steps depend on what you shared, which account was affected and how money moved.",
+      "warning_signs": ["Unexpected logins, password resets or account changes", "A payment or transfer you did not authorize", "A caller offering to recover funds for an upfront fee"],
+      "prevent": "Keep the original message and receipts. Contact the affected bank or platform through a known official channel. Change credentials from a clean device and enable additional account security.",
+      "if_happened": "Call your bank/payment provider immediately to request a block, recall or dispute. Revoke unknown sessions and app access, change passwords and PINs, notify your mobile carrier if SIM access changed, and report to the official national cybercrime authority. Preserve timestamps, IDs, URLs and screenshots; do not pay a recovery agent.",
+      "sources": [{"name": "FTC: What to do if you were scammed", "url": "https://consumer.ftc.gov/articles/what-do-if-you-were-scammed"}, {"name": "India National Cyber Crime Reporting Portal", "url": "https://cybercrime.gov.in/"}, {"name": "FBI Internet Crime Complaint Center", "url": "https://www.ic3.gov/"}]
+    }
+  ]
+}

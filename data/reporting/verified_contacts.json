@@ -1,0 +1,68 @@
+{
+  "IN": {
+    "national_cybercrime_agency": "Indian Cyber Crime Coordination Centre (I4C), Ministry of Home Affairs",
+    "helpline": "1930",
+    "email": null,
+    "website": "https://cybercrime.gov.in/",
+    "source_url": "https://cybercrime.gov.in/Webform/FAQ.aspx",
+    "verification_date": "2026-11-26",
+    "method": "File a cybercrime complaint on the National Cyber Crime Reporting Portal. Call 1930 promptly for financial cyber fraud.",
+    "email_status": "not_verified",
+    "additional_routes": [
+      {"name": "Sanchar Saathi Chakshu", "role": "Report suspected fraudulent calls, SMS and WhatsApp communications", "website": "https://sancharsaathi.gov.in/", "source_url": "https://sancharsaathi.gov.in/", "verification_date": "2026-11-26"}
+    ]
+  },
+  "US": {
+    "national_cybercrime_agency": "FBI Internet Crime Complaint Center (IC3)",
+    "helpline": "1-877-382-4357 (Federal Trade Commission consumer fraud helpline)",
+    "email": null,
+    "website": "https://www.ic3.gov/",
+    "source_url": "https://www.ic3.gov/",
+    "verification_date": "2026-11-26",
+    "method": "Submit an online complaint to IC3 for internet-enabled crime. FTC phone support is a consumer fraud route, not an emergency line.",
+    "email_status": "not_published",
+    "email_source_url": "https://www.ic3.gov/Home/FAQ",
+    "additional_routes": [
+      {"name": "Federal Trade Commission ReportFraud", "role": "Report scams and fraud", "contact": "1-877-382-4357", "website": "https://reportfraud.ftc.gov/", "source_url": "https://www.ftc.gov/about-ftc/contact", "verification_date": "2026-11-26"}
+    ]
+  },
+  "GB": {
+    "national_cybercrime_agency": "Report Fraud (UK national reporting centre for fraud and cyber crime)",
+    "helpline": "0300 123 2040",
+    "email": null,
+    "website": "https://www.reportfraud.police.uk/",
+    "source_url": "https://www.reportfraud.police.uk/contact-us/",
+    "verification_date": "2026-11-26",
+    "method": "Report fraud or cyber crime online or by phone. Scotland cases should be directed to Police Scotland. This is not an emergency number.",
+    "email_status": "not_verified",
+    "additional_routes": [
+      {"name": "Suspicious Email Reporting Service", "role": "Forward suspicious emails only", "website": "https://www.reportfraud.police.uk/how-to-report-suspicious-activity/", "source_url": "https://www.reportfraud.police.uk/how-to-report-suspicious-activity/", "verification_date": "2026-11-26"}
+    ]
+  },
+  "CA": {
+    "national_cybercrime_agency": "Canadian Anti-Fraud Centre (CAFC); local police investigate victim cases",
+    "helpline": "1-888-495-8501 (Monday–Friday, 10:00–16:45 Eastern Time; closed holidays)",
+    "email": null,
+    "website": "https://antifraudcentre-centreantifraude.ca/report-signalez-eng.htm",
+    "source_url": "https://antifraudcentre-centreantifraude.ca/report-signalez-eng.htm",
+    "verification_date": "2026-11-26",
+    "method": "Report fraud or cybercrime online or by phone. If you are a victim, contact local police; CAFC supports law enforcement with a central repository.",
+    "email_status": "not_verified",
+    "additional_routes": []
+  },
+  "AU": {
+    "national_cybercrime_agency": "ReportCyber (Australian Cyber Security Centre joint reporting tool to police)",
+    "helpline": null,
+    "email": null,
+    "website": "https://www.cyber.gov.au/submit-a-report?report_type=individual",
+    "source_url": "https://www.cyber.gov.au/submit-a-report?report_type=individual",
+    "verification_date": "2026-11-26",
+    "method": "Report cybercrime to police, including online scams involving financial loss or shared personal information.",
+    "helpline_status": "not_verified",
+    "email_status": "not_verified",
+    "additional_routes": [
+      {"name": "National Anti-Scam Centre Scamwatch", "role": "Report scam activity to help monitor trends and warn others; not a police report", "website": "https://www.scamwatch.gov.au/report-a-scam", "source_url": "https://www.scamwatch.gov.au/report-a-scam", "verification_date": "2026-11-26"},
+      {"name": "Australian Cyber Security Hotline", "role": "Cybersecurity help and advice; not a reporting portal", "contact": "1300 292 371 (24/7)", "website": "https://www.cyber.gov.au/contact-us", "source_url": "https://www.cyber.gov.au/contact-us", "verification_date": "2026-11-26"}
+    ]
+  }
+}

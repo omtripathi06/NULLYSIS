@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "advisories": [
+    {"id":"phishing","category":"PHISHING & LINKS","heading":"Read the full address before you tap","message":"Unexpected account alerts can lead to copied sign-in pages; open the organisation’s official app or type its address yourself."},
+    {"id":"otp","category":"OTP SAFETY","heading":"Keep one-time codes to yourself","message":"A real bank or support agent will not need you to read out an OTP, PIN or password to stop a problem."},
+    {"id":"upi","category":"UPI REQUESTS","heading":"A collect request asks you to pay","message":"Check the recipient and amount before approving any UPI request; scanning a QR code does not receive money."},
+    {"id":"jobs","category":"FAKE JOBS","heading":"Do not pay to unlock a job","message":"Pause if a recruiter asks for a joining, training or task deposit, and verify the employer through its official careers page."},
+    {"id":"apk","category":"APK SAFETY","heading":"Do not install an APK from a message","message":"Unexpected apps and remote-access tools can expose your screen and accounts; install only from a trusted official store."},
+    {"id":"banking","category":"BANKING & KYC","heading":"Verify KYC warnings independently","message":"Do not use a message link or share a code to prevent account closure; call the bank using its official app or card."},
+    {"id":"parcel","category":"PARCEL NOTICES","heading":"Check delivery fees at the source","message":"Small customs or redelivery charges can lead to card theft; verify tracking in the courier’s official app or website."},
+    {"id":"investment","category":"INVESTMENT SCAMS","heading":"Treat guaranteed returns as a warning","message":"Early displayed gains can be used to prompt larger deposits; verify the provider and withdrawal terms before investing."},
+    {"id":"diversion","category":"PAYMENT DIVERSION","heading":"Confirm changed payment details by phone","message":"Before paying a new account or QR code, confirm the change through a separate contact you already trust."},
+    {"id":"evidence","category":"EVIDENCE & REPORTING","heading":"Keep the original evidence","message":"Save messages, sender details, timestamps and transaction references, then report through an official authority or your bank."}
+  ]
+}
