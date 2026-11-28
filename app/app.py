@@ -1,4 +1,5 @@
 import re
+import sys
 import os
 import base64
 import json
@@ -12,7 +13,10 @@ from email.utils import parsedate_to_datetime
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from html import escape
 from urllib.parse import urljoin
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
 import streamlit as st
 import joblib
 from PIL import Image
