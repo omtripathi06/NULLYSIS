@@ -118,8 +118,9 @@ def risk_intelligence_payload(risk, report):
     }
 
 
-def risk_meter_html(payload):
+def risk_meter_html(payload, translate=None):
     """Accessible five-band meter with an ordinal index, not a probability."""
+    translate = translate or (lambda value: value)
     level = payload.get("level")
     active_index = payload.get("active_index")
     level_text = level or "Not assigned"
@@ -128,17 +129,17 @@ def risk_meter_html(payload):
         active = active_index is not None and index <= active_index
         classes = "risk-band is-active" if active else "risk-band"
         segments.append(
-            f'<div class="{classes}" aria-hidden="true"><span>{escape(label)}</span></div>'
+            f'<div class="{classes}" aria-hidden="true"><span>{escape(translate(label))}</span></div>'
         )
     score = payload.get("index_score")
-    score_text = f"{score}/100" if score is not None else "Not assigned / 100"
-    aria = f"Risk level {level_text}. Risk index {score_text}. This is not a probability."
+    score_text = f"{score}/100" if score is not None else f"{translate('Not assigned')} / 100"
+    aria = f"{translate('Risk level')} {translate(level_text)}. {translate('Risk index')} {score_text}. {translate('This is not a probability.')}"
     return (
-        '<section class="risk-intelligence" aria-label="Risk meter">'
-        '<div class="risk-intelligence-head"><div><div class="risk-eyebrow">EVIDENCE-BASED RISK</div>'
-        f'<div class="risk-level-label">{escape(level_text)}</div></div>'
-        f'<div class="risk-index"><span>Risk Index</span><strong>{escape(score_text)}</strong></div></div>'
+        f'<section class="risk-intelligence" aria-label="{escape(translate("Risk meter"))}">'
+        f'<div class="risk-intelligence-head"><div><div class="risk-eyebrow">{escape(translate("EVIDENCE-BASED RISK"))}</div>'
+        f'<div class="risk-level-label">{escape(translate(level_text))}</div></div>'
+        f'<div class="risk-index"><span>{escape(translate("Risk Index"))}</span><strong>{escape(score_text)}</strong></div></div>'
         f'<div class="risk-meter" role="img" aria-label="{escape(aria)}">{"".join(segments)}</div>'
-        '<p class="risk-footnote">Ordinal index from the existing risk severity. It is not a fraud probability.</p>'
+        f'<p class="risk-footnote">{escape(translate("Ordinal index from the existing risk severity. It is not a fraud probability."))}</p>'
         '</section>'
     )

@@ -33,6 +33,7 @@ from src.intelligence_v2.reporting import (country_names, country_record,
     find_reporting_options, lookup_first_incident_teams, FIRST_COUNTRIES_SOURCE)
 from src.intelligence_v2.ui_presentation import (choose_home_advisory, official_reporting_search_url,
     reporting_presentation, risk_intelligence_payload, risk_meter_html)
+from src.presentation.i18n import translate as translate_ui_text
 
 
 # =========================================================
@@ -56,13 +57,76 @@ LOGO_SVG_DATA_URI = "data:image/svg+xml;base64," + base64.b64encode(
 THREAT_NETWORK_DATA_URI = "data:image/svg+xml;base64," + base64.b64encode(
     THREAT_NETWORK_SVG_PATH.read_bytes()
 ).decode("ascii")
+HINDI_UI_ENABLED = os.environ.get("NULLYSIS_ENABLE_HINDI_UI", "1").strip().lower() not in {
+    "0", "false", "no", "off"
+}
 
 st.set_page_config(
-    page_title="NULLYSIS | Global Intelligence",
+    page_title=translate_ui_text(
+        "NULLYSIS | Global Intelligence",
+        "hi" if HINDI_UI_ENABLED and st.session_state.get("ui_language") == "हिन्दी" else "en",
+    ),
     page_icon=str(FAVICON_SVG_PATH),
     layout="wide",
     initial_sidebar_state="collapsed"
 )
+
+
+def ui_text(english_source: str) -> str:
+    """Translate presentation text only; English source strings remain the fallback."""
+    if not HINDI_UI_ENABLED:
+        return english_source
+    selected = st.session_state.get("ui_language", "English")
+    language_code = "hi" if selected == "हिन्दी" else "en"
+    return translate_ui_text(english_source, language_code)
+
+
+def threat_network_svg_data_uri(language_code: str = "en") -> str:
+    """Localize the illustration's visible labels without changing the source SVG."""
+    svg = THREAT_NETWORK_SVG_PATH.read_text(encoding="utf-8")
+    visible_labels = (
+        "NULLYSIS global scam intelligence network",
+        "A world map connects four evidence markers for suspicious links, impersonated identities, phishing email, and phone scams.",
+        "GLOBAL SCAM & PHISHING INTELLIGENCE",
+        "SUSPICIOUS LINK",
+        "IMPERSONATED IDENTITY",
+        "PHISHING EMAIL",
+        "PHONE / SMS SCAM",
+    )
+    for source in visible_labels:
+        svg_text = escape(source, quote=False)
+        localized_text = escape(translate_ui_text(source, language_code), quote=False)
+        svg = svg.replace(svg_text, localized_text)
+    return "data:image/svg+xml;base64," + base64.b64encode(svg.encode("utf-8")).decode("ascii")
+
+
+def preserve_navigation_after_language_change() -> None:
+    # Preserve the current route while replacing its locale-dependent label.
+    source_labels = (
+        "⌂  Home", "⌕  Investigate", "↗  Scan a URL",
+        "◎  Reporting directory", "◈  Global Intelligence", "▤  Learn & Protect",
+    )
+    current = st.session_state.get("main_tabs")
+    if current is None:
+        return
+    target_language = "hi" if st.session_state.get("ui_language") == "हिन्दी" else "en"
+    for source in source_labels:
+        if current in {source, translate_ui_text(source, "hi")}:
+            st.session_state["main_tabs"] = translate_ui_text(source, target_language)
+            break
+    region_sources = ("All regions", "South Asia", "North America", "Europe", "Asia Pacific")
+    current_region = st.session_state.get("intelligence_region")
+    for source in region_sources:
+        if current_region in {source, translate_ui_text(source, "hi")}:
+            st.session_state["intelligence_region"] = translate_ui_text(source, target_language)
+            break
+    current_ocr = st.session_state.get("ocr_language")
+    if current_ocr:
+        for option in language_options(OCR_MODEL_DIR):
+            source = option["label"]
+            if current_ocr in {source, translate_ui_text(source, "hi")}:
+                st.session_state["ocr_language"] = translate_ui_text(source, target_language)
+                break
 
 
 # =========================================================
@@ -74,7 +138,7 @@ st.markdown("""
 .stApp {
     background: #F7F6F0;
     color: #283B30;
-    font-family: 'DM Sans', sans-serif;
+    font-family: 'DM Sans', 'Nirmala UI', 'Noto Sans Devanagari', sans-serif;
 }
 
 .block-container {
@@ -1112,22 +1176,35 @@ with left:
     with logo_col:
         with st.container(key="brand_logo"):
             st.markdown(
-                f'<img src="{LOGO_SVG_DATA_URI}" alt="NULLYSIS N mark" width="96" height="76" style="object-fit:contain">',
+                f'<img src="{LOGO_SVG_DATA_URI}" alt="{ui_text("NULLYSIS N mark")}" width="96" height="76" style="object-fit:contain">',
                 unsafe_allow_html=True,
             )
     with name_col:
-        st.markdown('<div class="brand-wordmark">NULLYSIS</div><div class="tagline">SEE BEYOND THE MESSAGE</div>', unsafe_allow_html=True)
+        st.markdown(f'<div class="brand-wordmark">NULLYSIS</div><div class="tagline">{ui_text("SEE BEYOND THE MESSAGE")}</div>', unsafe_allow_html=True)
 
 with right:
-    country_col, india_col = st.columns([3, 1.1], vertical_alignment="bottom")
+    if HINDI_UI_ENABLED:
+        country_col, india_col, language_col = st.columns([2.8, 1, 1.15], vertical_alignment="bottom")
+    else:
+        country_col, india_col = st.columns([3.2, 1], vertical_alignment="bottom")
     with india_col:
-        if st.button("🇮🇳 India", key="pinned_india", help="Quickly switch reporting guidance to India.", width="stretch"):
+        if st.button(ui_text("🇮🇳 India"), key="pinned_india", help=ui_text("Quickly switch reporting guidance to India."), width="stretch"):
             st.session_state["reporting_country"] = "IN"
     with country_col:
-        st.selectbox("Reporting country", options=COUNTRY_CODES,
+        st.selectbox(ui_text("Reporting country"), options=COUNTRY_CODES,
             format_func=lambda code: f"{COUNTRY_NAMES[code]} ({code})",
-            key="reporting_country", help="Search all ISO-listed countries. India is always available with the pinned button.",
+            key="reporting_country", help=ui_text("Search all ISO-listed countries. India is always available with the pinned button."),
             label_visibility="collapsed")
+    if HINDI_UI_ENABLED:
+        with language_col:
+            st.selectbox(
+                ui_text("Language"),
+                options=("English", "हिन्दी"),
+                key="ui_language",
+                on_change=preserve_navigation_after_language_change,
+                label_visibility="collapsed",
+                help=ui_text("Language"),
+            )
 
 st.divider()
 
@@ -1136,12 +1213,12 @@ st.divider()
 # NAVIGATION
 # =========================================================
 
-TAB_HOME = "⌂  Home"
-TAB_INVESTIGATE = "⌕  Investigate"
-TAB_URL_SCAN = "↗  Scan a URL"
-TAB_REPORTING = "◎  Reporting directory"
-TAB_INTELLIGENCE = "◈  Global Intelligence"
-TAB_LEARN = "▤  Learn & Protect"
+TAB_HOME = ui_text("⌂  Home")
+TAB_INVESTIGATE = ui_text("⌕  Investigate")
+TAB_URL_SCAN = ui_text("↗  Scan a URL")
+TAB_REPORTING = ui_text("◎  Reporting directory")
+TAB_INTELLIGENCE = ui_text("◈  Global Intelligence")
+TAB_LEARN = ui_text("▤  Learn & Protect")
 home_tab, investigate_tab, url_scan_tab, reporting_tab, intelligence_tab, learn_tab = st.tabs([
     TAB_HOME, TAB_INVESTIGATE, TAB_URL_SCAN, TAB_REPORTING, TAB_INTELLIGENCE, TAB_LEARN
 ], default=TAB_HOME, key="main_tabs", on_change="rerun")
@@ -1164,56 +1241,56 @@ with home_tab:
             with advisory_col:
                 st.markdown(
                     f'<div class="security-advisory"><div class="security-advisory-label">'
-                    f'SECURITY ADVISORY · {advisory["category"]}</div>'
-                    f'<h3>{advisory["heading"]}</h3><p>{advisory["message"]}</p>'
-                    '<div class="security-advisory-foot">India: Cybercrime Helpline <strong>1930</strong> · '
-                    '<a href="https://cybercrime.gov.in/" target="_blank" rel="noopener noreferrer">Official portal</a>'
+                    f'{ui_text("SECURITY ADVISORY")} · {ui_text(advisory["category"])}</div>'
+                    f'<h3>{ui_text(advisory["heading"])}</h3><p>{ui_text(advisory["message"])}</p>'
+                    f'<div class="security-advisory-foot">{ui_text("India: Cybercrime Helpline")} <strong>1930</strong> · '
+                    f'<a href="https://cybercrime.gov.in/" target="_blank" rel="noopener noreferrer">{ui_text("Official portal")}</a>'
                     '</div></div>', unsafe_allow_html=True,
                 )
                 if country_code != "IN":
                     country_name = COUNTRY_NAMES.get(country_code, country_code)
                     search_url = official_reporting_search_url(country_name)
-                    st.caption("For other locations, search for your country's official cybercrime reporting authority.")
-                    st.link_button("Search official reporting options", search_url, width="content")
+                    st.caption(ui_text("For other locations, search for your country's official cybercrime reporting authority."))
+                    st.link_button(ui_text("Search official reporting options"), search_url, width="content")
             with close_col:
-                st.button("×", key="dismiss_home_advisory", help="Dismiss this advisory for this session.",
+                st.button("×", key="dismiss_home_advisory", help=ui_text("Dismiss this advisory for this session."),
                           on_click=dismiss_home_advisory)
 
     with st.container(key="home_hero"):
         hero_copy, hero_visual = st.columns([1, 1.2], gap="large", vertical_alignment="center")
         with hero_copy:
             st.markdown(
-                '<div class="eyebrow">DIGITAL SAFETY INTELLIGENCE</div>'
-                '<div class="home-hero-title">See beyond<br>the message.</div>'
-                '<p class="home-hero-copy">Connect suspicious messages, links and impersonated identities to clear, evidence-led next steps.</p>',
+                f'<div class="eyebrow">{ui_text("DIGITAL SAFETY INTELLIGENCE")}</div>'
+                f'<div class="home-hero-title">{ui_text("See beyond<br>the message.")}</div>'
+                f'<p class="home-hero-copy">{ui_text("Connect suspicious messages, links and impersonated identities to clear, evidence-led next steps.")}</p>',
                 unsafe_allow_html=True,
             )
             with st.container(key="home_actions", horizontal=True, horizontal_alignment="left", vertical_alignment="center", gap="small"):
-                st.button("Start investigation", key="home_start_investigation", type="primary", icon=":material/search:",
+                st.button(ui_text("Start investigation"), key="home_start_investigation", type="primary", icon=":material/search:",
                           on_click=navigate_to_tab, args=(TAB_INVESTIGATE,))
                 with st.container(key="home_actions_secondary"):
-                    st.button("Scan a URL", key="home_scan_url", icon=":material/link:",
+                    st.button(ui_text("Scan a URL"), key="home_scan_url", icon=":material/link:",
                               on_click=navigate_to_tab, args=(TAB_URL_SCAN,))
-            st.caption("Message evidence stays distinct from public-source checks.")
+            st.caption(ui_text("Message evidence stays distinct from public-source checks."))
         with hero_visual:
             st.markdown(
-                f'<img class="threat-network-illustration" src="{THREAT_NETWORK_DATA_URI}" alt="A world map linking evidence markers for suspicious links, impersonated identities, phishing email and phone scams">',
+        f'<img class="threat-network-illustration" src="{threat_network_svg_data_uri("hi" if HINDI_UI_ENABLED and st.session_state.get("ui_language") == "हिन्दी" else "en")}" alt="{ui_text("A world map linking evidence markers for suspicious links, impersonated identities, phishing email and phone scams")}">',
                 unsafe_allow_html=True,
             )
 
     st.markdown(
-        '<div class="capability-strip" aria-label="NULLYSIS capabilities">'
-        '<article class="capability-item"><div class="capability-symbol">⌕</div><div class="capability-title">Read the message</div><div class="capability-copy">Understand the request, pressure and evidence in context.</div></article>'
-        '<article class="capability-item"><div class="capability-symbol">↗</div><div class="capability-title">Check a link safely</div><div class="capability-copy">Inspect indicators without loading page content or scripts.</div></article>'
-        '<article class="capability-item"><div class="capability-symbol">◎</div><div class="capability-title">Find a response path</div><div class="capability-copy">See relevant reporting routes and practical next steps.</div></article>'
+        f'<div class="capability-strip" aria-label="{ui_text("NULLYSIS capabilities")}">'
+        f'<article class="capability-item"><div class="capability-symbol">⌕</div><div class="capability-title">{ui_text("Read the message")}</div><div class="capability-copy">{ui_text("Understand the request, pressure and evidence in context.")}</div></article>'
+        f'<article class="capability-item"><div class="capability-symbol">↗</div><div class="capability-title">{ui_text("Check a link safely")}</div><div class="capability-copy">{ui_text("Inspect indicators without loading page content or scripts.")}</div></article>'
+        f'<article class="capability-item"><div class="capability-symbol">◎</div><div class="capability-title">{ui_text("Find a response path")}</div><div class="capability-copy">{ui_text("See relevant reporting routes and practical next steps.")}</div></article>'
         '</div>', unsafe_allow_html=True,
     )
 
     st.markdown("<br>", unsafe_allow_html=True)
-    st.markdown('<div class="eyebrow">GLOBAL SITUATIONAL AWARENESS</div>', unsafe_allow_html=True)
-    st.markdown('<div class="section-heading">Know what is happening.</div>', unsafe_allow_html=True)
-    st.write("Explore current advisories from public cybersecurity agencies and technical response teams.")
-    st.button("Explore global advisories", key="home_open_intelligence", icon=":material/public:",
+    st.markdown(f'<div class="eyebrow">{ui_text("GLOBAL SITUATIONAL AWARENESS")}</div>', unsafe_allow_html=True)
+    st.markdown(f'<div class="section-heading">{ui_text("Know what is happening.")}</div>', unsafe_allow_html=True)
+    st.write(ui_text("Explore current advisories from public cybersecurity agencies and technical response teams."))
+    st.button(ui_text("Explore global advisories"), key="home_open_intelligence", icon=":material/public:",
               on_click=navigate_to_tab, args=(TAB_INTELLIGENCE,))
 
 
@@ -1231,40 +1308,40 @@ with investigate_tab:
             "pending_ocr_text"
         )
         st.session_state["investigation_source"] = "screenshot_ocr"
-        st.session_state["ocr_extraction_notice"] = "OCR extracted this text locally. Review and correct it before analysis; links, characters and numbers may be misread."
+        st.session_state["ocr_extraction_notice"] = ui_text("OCR extracted this text locally. Review and correct it before analysis; links, characters and numbers may be misread.")
 
     st.markdown(
-        '<div class="eyebrow">MESSAGE INVESTIGATION</div>',
+        f'<div class="eyebrow">{ui_text("MESSAGE INVESTIGATION")}</div>',
         unsafe_allow_html=True
     )
 
     st.markdown(
-        '<div class="section-heading">Look beyond the message.</div>',
+        f'<div class="section-heading">{ui_text("Look beyond the message.")}</div>',
         unsafe_allow_html=True
     )
     st.write(
-        "Paste a message or extract text from a screenshot, then analyse the text and its indicators."
+        ui_text("Paste a message or extract text from a screenshot, then analyse the text and its indicators.")
     )
 
     text_column, image_column = st.columns([3, 1], gap="medium")
 
     with text_column:
         message = st.text_area(
-            "Extracted text from screenshot (review and edit before analysis)" if st.session_state.get("investigation_source") == "screenshot_ocr" else "Write or paste your message",
+            ui_text("Extracted text from screenshot (review and edit before analysis)") if st.session_state.get("investigation_source") == "screenshot_ocr" else ui_text("Write or paste your message"),
             height=210,
-            placeholder="Type or paste a suspicious SMS, WhatsApp message or email...",
+            placeholder=ui_text("Type or paste a suspicious SMS, WhatsApp message or email..."),
             key="investigation_message",
             max_chars=50000,
         )
 
     with image_column:
-        st.markdown("#### Add image")
+        st.markdown(f"#### {ui_text('Add image')}")
         uploaded_image = st.file_uploader(
-            "Optional screenshot",
+            ui_text("Optional screenshot"),
             type=["png", "jpg", "jpeg", "webp", "bmp"],
             accept_multiple_files=False,
             max_upload_size=10,
-            help="Upload one screenshot containing the message."
+            help=ui_text("Upload one screenshot containing the message.")
         )
 
         image_validation = None
@@ -1272,49 +1349,51 @@ with investigate_tab:
             image_bytes = uploaded_image.getvalue()
             image_validation = validate_image_bytes(image_bytes)
             if image_validation["valid"]:
-                st.image(image_bytes, caption="Screenshot held in memory for this session", width="stretch", alt="Uploaded message screenshot")
-                st.caption(f"Validated {image_validation['format']} · {image_validation['width']}×{image_validation['height']} · {image_validation['bytes']:,} bytes")
+                st.image(image_bytes, caption=ui_text("Screenshot held in memory for this session"), width="stretch", alt=ui_text("Uploaded message screenshot"))
+                st.caption(ui_text("Validated {format} · {width}×{height} · {bytes} bytes").format(
+                    format=image_validation['format'], width=image_validation['width'],
+                    height=image_validation['height'], bytes=f"{image_validation['bytes']:,}"))
             else:
-                st.error(image_validation["reason"], title="Image not processed")
+                st.error(ui_text(image_validation["reason"]), title=ui_text("Image not processed"))
 
             cached_languages = cached_ocr_languages(OCR_MODEL_DIR)
             allow_ocr_download = st.checkbox(
-                "Allow EasyOCR to download missing free language models",
+                ui_text("Allow EasyOCR to download missing free language models"),
                 value=False,
                 key="ocr_allow_model_download",
-                help="Optional. EasyOCR downloads missing model weights from the official EasyOCR GitHub release. No download occurs unless you check this and choose a language that needs it.",
+                help=ui_text("Optional. EasyOCR downloads missing model weights from the official EasyOCR GitHub release. No download occurs unless you check this and choose a language that needs it."),
             )
             choices = language_options(OCR_MODEL_DIR)
-            labels = [choice["label"] for choice in choices]
+            labels = [ui_text(choice["label"]) for choice in choices]
             ocr_language_label = st.selectbox(
-                "Image text language",
+                ui_text("Image text language"),
                 options=labels,
                 index=0,
                 key="ocr_language",
-                help="Automatic compares available English and Hindi recognition. Mixed mode reads both scripts together. Other languages are not offered because no other model is configured.",
+                help=ui_text("Automatic compares available English and Hindi recognition. Mixed mode reads both scripts together. Other languages are not offered because no other model is configured."),
             )
-            selected_ocr = next(choice for choice in choices if choice["label"] == ocr_language_label)
+            selected_ocr = next(choice for choice in choices if ui_text(choice["label"]) == ocr_language_label)
             effective_languages = selected_ocr["languages"]
             if selected_ocr["mode"] == "auto":
                 effective_languages = cached_languages or ("en", "hi")
             missing_models = [code for code in effective_languages if code not in cached_languages]
-            model_names = {"en": "English", "hi": "Hindi"}
+            model_names = {"en": ui_text("English"), "hi": ui_text("Hindi")}
             if cached_languages:
                 cached_names = ", ".join(model_names[code] for code in cached_languages)
-                st.caption(f"Cached locally: {cached_names}. Model files are read from {OCR_MODEL_DIR}; uploaded screenshots are not saved by NULLYSIS.")
+                st.caption(f"{ui_text('Cached locally')}: {cached_names}. {ui_text('Model files are read from')} {OCR_MODEL_DIR}; {ui_text('uploaded screenshots are not saved by NULLYSIS')}.")
             else:
-                st.caption("No English or Hindi OCR model is cached on this device.")
+                st.caption(ui_text("No English or Hindi OCR model is cached on this device."))
             if missing_models:
                 missing_names = ", ".join(model_names[code] for code in missing_models)
-                st.caption(f"This choice requires a free {missing_names} model download from the official EasyOCR release.")
+                st.caption(f"{ui_text('This choice requires a free')} {missing_names} {ui_text('model download from the official EasyOCR release')}.")
 
             st.session_state["ocr_mode"] = selected_ocr["mode"]
-            if st.button("Extract text from screenshot", width="stretch",
+            if st.button(ui_text("Extract text from screenshot"), width="stretch",
                           disabled=not image_validation["valid"] or (bool(missing_models) and not allow_ocr_download)):
                 st.session_state.pop("ocr_extraction_notice", None)
                 try:
                     with st.spinner(
-                        "Reading the screenshot locally..."
+                        ui_text("Reading the screenshot locally...")
                     ):
                         language_codes = effective_languages
                         extracted_text = extract_text_from_image(
@@ -1326,59 +1405,59 @@ with investigate_tab:
                         st.rerun()
                     else:
                         st.warning(
-                            "No readable text was found. Try a clearer image or another language."
+                            ui_text("No readable text was found. Try a clearer image or another language.")
                         )
                 except ImportError:
                     st.error(
-                        "Optional OCR is unavailable because EasyOCR is not installed. You can paste the message text instead."
+                        ui_text("Optional OCR is unavailable because EasyOCR is not installed. You can paste the message text instead.")
                     )
                 except (FileNotFoundError, RuntimeError) as error:
-                    st.error(f"The selected OCR model could not be loaded ({type(error).__name__}). No image text was inferred; paste the message or select another language.")
+                    st.error(ui_text("The selected OCR model could not be loaded ({error_type}). No image text was inferred; paste the message or select another language.").format(error_type=type(error).__name__))
                 except Exception as error:
                     message = str(error).lower()
                     if "model" in message and ("missing" in message or "download" in message or "not found" in message):
-                        st.error("The selected OCR language model is not available locally. Select a language with cached models or explicitly enable the model download. The screenshot was not saved by NULLYSIS.")
+                        st.error(ui_text("The selected OCR language model is not available locally. Select a language with cached models or explicitly enable the model download. The screenshot was not saved by NULLYSIS."))
                     else:
-                        st.error(f"OCR could not process this image ({type(error).__name__}). Try a clearer screenshot or another language. The screenshot was not saved by NULLYSIS.")
+                        st.error(ui_text("OCR could not process this image ({error_type}). Try a clearer screenshot or another language. The screenshot was not saved by NULLYSIS.").format(error_type=type(error).__name__))
             if st.session_state.get("ocr_extraction_notice"):
                 st.success(st.session_state["ocr_extraction_notice"])
         else:
-            st.caption("No image? Just write or paste your message.")
+            st.caption(ui_text("No image? Just write or paste your message."))
 
     action_labels = {
-        "received_only": "Only received the message",
-        "clicked_link": "Clicked a link",
-        "entered_credentials": "Entered a password or login details",
-        "shared_personal_info": "Entered personal or identity details",
-        "shared_payment_details": "Entered card or banking details",
-        "shared_otp": "Shared an OTP",
-        "shared_upi_pin": "Shared a UPI/PIN",
-        "installed_apk": "Installed an app/APK",
-        "paid_money": "Transferred or paid money",
+        "received_only": ui_text("Only received the message"),
+        "clicked_link": ui_text("Clicked a link"),
+        "entered_credentials": ui_text("Entered a password or login details"),
+        "shared_personal_info": ui_text("Entered personal or identity details"),
+        "shared_payment_details": ui_text("Entered card or banking details"),
+        "shared_otp": ui_text("Shared an OTP"),
+        "shared_upi_pin": ui_text("Shared a UPI/PIN"),
+        "installed_apk": ui_text("Installed an app/APK"),
+        "paid_money": ui_text("Transferred or paid money"),
     }
     selected_actions = st.multiselect(
-        "What have you done so far? (optional)", options=list(action_labels),
+        ui_text("What have you done so far? (optional)"), options=list(action_labels),
         format_func=lambda value: action_labels[value],
         help="This changes the safety steps shown. Leave blank if you only received the message.",
         key="investigation_actions",
     )
     country_code = st.session_state.get("reporting_country", "IN")
     source_code = st.session_state.get("investigation_source", "pasted_text")
-    st.caption(f"National reporting guidance: {COUNTRY_NAMES.get(country_code, country_code)}. No postal code is needed.")
-    with st.expander("Privacy and external lookups", expanded=False):
-        st.write("Message text and model predictions are processed locally and are not saved in the analysis cache. Generic scam-pattern labels may be sent to GDELT for public article discovery; raw message text and extracted personal indicators are not sent. Extracted domains and claimed organisation names may be sent to RDAP/Wikidata, and a URL may be sent to URLhaus when configured. OpenPhish's public feed is downloaded and matched locally. Uploaded images remain in session memory and OCR runs locally. Missing OCR models download only if you enable that option. Country code may be sent to FIRST.org to find listed incident-response teams; no message or personal information is sent to that directory.")
+    st.caption(ui_text("National reporting guidance: {country}. No postal code is needed.").format(country=COUNTRY_NAMES.get(country_code, country_code)))
+    with st.expander(ui_text("Privacy and external lookups"), expanded=False):
+        st.write(ui_text("Message text and model predictions are processed locally and are not saved in the analysis cache. Generic scam-pattern labels may be sent to GDELT for public article discovery; raw message text and extracted personal indicators are not sent. Extracted domains and claimed organisation names may be sent to RDAP/Wikidata, and a URL may be sent to URLhaus when configured. OpenPhish's public feed is downloaded and matched locally. Uploaded images remain in session memory and OCR runs locally. Missing OCR models download only if you enable that option. Country code may be sent to FIRST.org to find listed incident-response teams; no message or personal information is sent to that directory."))
 
 
-    analyse_clicked = st.button("Analyse Message →", width="stretch", key="analyse_investigation")
+    analyse_clicked = st.button(ui_text("Analyse Message →"), width="stretch", key="analyse_investigation")
     if analyse_clicked:
         if not message.strip():
-            st.warning("Please enter a message or extract text from an image.")
+            st.warning(ui_text("Please enter a message or extract text from an image."))
         elif not UNIFIED_MODEL_PATH.is_file():
-            st.error("The unified intelligence engine is not installed. The analysis could not run.")
+            st.error(ui_text("The unified intelligence engine is not installed. The analysis could not run."))
         else:
             try:
                 load_runtime_secrets()
-                with st.spinner("Reviewing message evidence…"):
+                with st.spinner(ui_text("Reviewing message evidence…")):
                     engine = load_unified_engine()
                     cache = load_intelligence_cache()
                     investigation = run_investigation(
@@ -1403,8 +1482,8 @@ with investigate_tab:
                     "investigation": investigation, "public_context": None,
                 }
             except Exception as error:
-                st.error(f"Analysis could not complete ({type(error).__name__}). Please retry; no result was saved.",
-                         title="Investigation unavailable")
+                st.error(ui_text("Analysis could not complete ({error_type}). Please retry; no result was saved.").format(error_type=type(error).__name__),
+                         title=ui_text("Investigation unavailable"))
 
     current_signature = investigation_signature(message, source_code, selected_actions)
     result_state = st.session_state.get("last_investigation")
@@ -1429,12 +1508,12 @@ with investigate_tab:
             response = respond(risk, l3_result, selected_actions, country_code)
 
         st.divider()
-        st.markdown("### Investigation result")
-        st.html(risk_meter_html(risk_payload))
+        st.markdown(f"### {ui_text('Investigation result')}")
+        st.html(risk_meter_html(risk_payload, translate=ui_text))
         with st.container(border=True):
-            st.markdown(f"## {risk['verdict']}")
-            st.markdown(f'<div class="result-category">{escape(risk_payload["category"])}</div>', unsafe_allow_html=True)
-            st.markdown(f'<p class="result-explanation">{escape(risk_payload["reason"])}</p>', unsafe_allow_html=True)
+            st.markdown(f"## {ui_text(risk['verdict'])}")
+            st.markdown(f'<div class="result-category">{escape(ui_text(risk_payload["category"]))}</div>', unsafe_allow_html=True)
+            st.markdown(f'<p class="result-explanation">{escape(ui_text(risk_payload["reason"]))}</p>', unsafe_allow_html=True)
             evidence_quotes = []
             for observed in risk.get("observed_evidence", []):
                 for span in observed.get("evidence_spans", []):
@@ -1442,96 +1521,96 @@ with investigate_tab:
                     if quote and quote not in evidence_quotes:
                         evidence_quotes.append(quote)
             if evidence_quotes:
-                st.markdown("**What stood out in the message**")
+                st.markdown(f"**{ui_text('What stood out in the message')}**")
                 for quote in evidence_quotes[:3]:
                     st.text(f'“{quote}”')
-            st.markdown("**What to do next**")
+            st.markdown(f"**{ui_text('What to do next')}**")
             for step in response.get("recommended_steps", [])[:3]:
-                st.markdown(f"- {step}")
+                st.markdown(f"- {ui_text(step)}")
 
-            st.markdown('<div class="reporting-assistance"><h4>Reporting assistance</h4></div>', unsafe_allow_html=True)
+            st.markdown(f'<div class="reporting-assistance"><h4>{ui_text("Reporting assistance")}</h4></div>', unsafe_allow_html=True)
             if reporting.get("routes"):
                 route = reporting_view["route"]
                 if country_code == "IN":
-                    st.markdown("**India cybercrime helpline · 1930**")
-                    st.link_button("Open the official cybercrime portal", "https://cybercrime.gov.in/", width="stretch")
+                    st.markdown(f"**{ui_text('India cybercrime helpline · 1930')}**")
+                    st.link_button(ui_text("Open the official cybercrime portal"), "https://cybercrime.gov.in/", width="stretch")
                 else:
                     st.markdown(f'**{route["name"]}**')
                     if route.get("contact"):
-                        st.write(f'Official cybercrime/fraud helpline: {route["contact"]}')
+                        st.write(f'{ui_text("Official cybercrime/fraud helpline")}: {route["contact"]}')
                     if route.get("email"):
-                        st.write(f'Official reporting email: {route["email"]}')
+                        st.write(f'{ui_text("Official reporting email")}: {route["email"]}')
                     if route.get("website"):
-                        st.link_button(f'Open {route["name"]} reporting service', route["website"], width="stretch")
+                        st.link_button(ui_text("Open {agency} reporting service").format(agency=route["name"]), route["website"], width="stretch")
                     if route.get("source_url"):
-                        st.caption(f'Official source · verified {route.get("verification_date") or "date unavailable"}: {route["source_url"]}')
+                        st.caption(f'{ui_text("Official source")} · {ui_text("Verified").lower()} {route.get("verification_date") or ui_text("date unavailable")}: [{route["source_url"]}]({route["source_url"]})')
             else:
                 teams = reporting_view.get("teams", [])
                 if teams:
-                    st.markdown("**FIRST-listed technical incident-response teams**")
-                    st.caption("These contacts handle technical incident response; they are not police complaint services.")
+                    st.markdown(f"**{ui_text('FIRST-listed technical incident-response teams')}**")
+                    st.caption(ui_text("These contacts handle technical incident response; they are not police complaint services."))
                     for team in teams[:3]:
                         with st.container(key=f'first_team_{country_code}_{team.get("team", team["name"])}'):
                             st.markdown(f'<div class="response-team"><strong>{escape(team["name"])}</strong></div>', unsafe_allow_html=True)
                             if team.get("phone"):
-                                st.write(f'Listed phone: {team["phone"]}')
+                                st.write(f'{ui_text("Listed phone")}: {team["phone"]}')
                             if team.get("email"):
-                                st.write(f'Listed email: {team["email"]}')
+                                st.write(f'{ui_text("Listed email")}: {team["email"]}')
                             if team.get("website"):
-                                st.link_button("Open technical team site", team["website"], width="content")
-                            st.caption(f'Listed in FIRST · {team.get("source_url") or "https://www.first.org/members/teams/"}')
-            st.link_button(f'Find official scam reporting assistance in {country_name}',
+                                st.link_button(ui_text("Open technical team site"), team["website"], width="content")
+                            st.caption(f'{ui_text("Listed in FIRST")} · {team.get("source_url") or "https://www.first.org/members/teams/"}')
+        st.link_button(ui_text("Find official scam reporting assistance in {country}").format(country=country_name),
                            reporting_view["search_url"], width="stretch")
 
         # Public research is a separate, opt-in panel. Queries use only generic
         # pattern labels, never the submitted text or extracted indicators.
         public_patterns = patterns_from_report(report)
         if public_patterns:
-            with st.expander("Related public guidance", expanded=False):
-                st.caption("General pattern research, separate from message evidence. A related headline does not confirm an incident or campaign connection.")
+            with st.expander(ui_text("Related public guidance"), expanded=False):
+                st.caption(ui_text("General pattern research, separate from message evidence. A related headline does not confirm an incident or campaign connection."))
                 public_context = result_state.get("public_context")
                 if public_context is None:
-                    if st.button("Search public guidance by pattern", key="message_public_research"):
-                        with st.spinner("Searching public reports using pattern labels only…"):
+                    if st.button(ui_text("Search public guidance by pattern"), key="message_public_research"):
+                        with st.spinner(ui_text("Searching public reports using pattern labels only…")):
                             result_state["public_context"] = lookup_public_context(
                                 public_patterns, cache=load_intelligence_cache())
                         public_context = result_state["public_context"]
                 if public_context:
                     for explanation in public_context.get("explanations", []):
-                        st.write(explanation)
+                        st.write(ui_text(explanation))
                     for article in public_context.get("articles", []):
                         st.markdown(f"**{article['title']}**")
-                        st.caption(f"{article.get('publisher', 'Publisher unavailable')} · {article.get('date_label', 'Date unavailable')} · {article.get('classification', 'Related coverage')}")
-                        st.caption(article.get("summary", "Headline relevance only; details were not independently verified."))
-                        st.link_button("Open source article", article["url"], key=f"message_article_{hashlib.sha256(article['url'].encode()).hexdigest()[:12]}")
+                        st.caption(f"{article.get('publisher', 'Publisher unavailable')} · {article.get('date_label', ui_text('Date unavailable'))} · {ui_text(article.get('classification', 'Related coverage'))}")
+                        st.caption(ui_text(article.get("summary", "Headline relevance only; details were not independently verified.")))
+                        st.link_button(ui_text("Open source article"), article["url"], key=f"message_article_{hashlib.sha256(article['url'].encode()).hexdigest()[:12]}")
                     if not public_context.get("articles"):
-                        st.caption(public_context.get("message", "No matching public coverage is available."))
+                        st.caption(ui_text(public_context.get("message", "No matching public coverage is available.")))
 
         queued_hash = st.session_state.get("feedback_sample_hash")
         queued_signature = st.session_state.get("feedback_sample_signature")
         feedback_open = bool(queued_hash or st.session_state.get("feedback_consent", False))
-        with st.expander("Optional feedback for human review", expanded=feedback_open):
+        with st.expander(ui_text("Optional feedback for human review"), expanded=feedback_open):
             if not feature_enabled("NULLYSIS_ENABLE_FEEDBACK_QUEUE", default=False):
-                st.caption("Feedback submission is disabled in this deployment. Routine analysis does not store the submitted message.")
+                st.caption(ui_text("Feedback submission is disabled in this deployment. Routine analysis does not store the submitted message."))
             else:
-                st.write("NULLYSIS does not save messages for routine analysis. If you opt in, a redacted copy is added to this app instance's pending review queue for up to 30 days. It is not a verified label and is never used for automatic training.")
+                st.write(ui_text("NULLYSIS does not save messages for routine analysis. If you opt in, a redacted copy is added to this app instance's pending review queue for up to 30 days. It is not a verified label and is never used for automatic training."))
                 if queued_hash:
                     if queued_signature == current_signature:
-                        st.success("Your sample is queued as pending review; it has not been labelled or used for training.")
+                        st.success(ui_text("Your sample is queued as pending review; it has not been labelled or used for training."))
                     else:
-                        st.info("A previous sample from this session is still pending. Withdraw it before sharing another sample.")
-                    if st.button("Withdraw my pending sample", key="feedback_withdraw"):
+                        st.info(ui_text("A previous sample from this session is still pending. Withdraw it before sharing another sample."))
+                    if st.button(ui_text("Withdraw my pending sample"), key="feedback_withdraw"):
                         st.session_state["feedback_withdrawn"] = _withdraw_review_sample(
                             queued_hash, st.session_state.get("feedback_session_key", ""))
                         st.session_state.pop("feedback_sample_hash", None)
                         st.session_state.pop("feedback_sample_signature", None)
                         if st.session_state["feedback_withdrawn"]:
-                            st.success("Your pending sample was withdrawn.")
+                            st.success(ui_text("Your pending sample was withdrawn."))
                         else:
-                            st.info("The pending sample was already removed or is no longer available.")
+                            st.info(ui_text("The pending sample was already removed or is no longer available."))
                 else:
-                    consent = st.checkbox("I consent to share a redacted copy for human review", key="feedback_consent")
-                    if st.button("Request human review", key="feedback_submit", disabled=not consent):
+                    consent = st.checkbox(ui_text("I consent to share a redacted copy for human review"), key="feedback_consent")
+                    if st.button(ui_text("Request human review"), key="feedback_submit", disabled=not consent):
                         try:
                             if "feedback_session_key" not in st.session_state:
                                 st.session_state["feedback_session_key"] = secrets.token_urlsafe(24)
@@ -1546,41 +1625,41 @@ with investigate_tab:
                                 st.session_state["feedback_sample_signature"] = current_signature
                                 st.rerun()
                             elif feedback["status"] == "duplicate_not_added":
-                                st.info("An equivalent redacted sample is already in the pending queue.")
+                                st.info(ui_text("An equivalent redacted sample is already in the pending queue."))
                         except Exception as error:
-                            st.error(f"Feedback could not be queued ({type(error).__name__}). Your analysis result is unchanged.")
+                            st.error(ui_text("Feedback could not be queued ({error_type}). Your analysis result is unchanged.").format(error_type=type(error).__name__))
 
         if os.environ.get("NULLYSIS_DEV_DIAGNOSTICS", "").strip() == "1":
             from app.dev_diagnostics import render as render_dev_diagnostics
             render_dev_diagnostics(st, results, report, risk, result_state.get("research_shadow"))
     elif st.session_state.get("feedback_sample_hash"):
-        st.info("A previously shared redacted sample remains pending. It is not a verified label or training data.")
-        if st.button("Withdraw my pending sample", key="feedback_withdraw"):
+        st.info(ui_text("A previously shared redacted sample remains pending. It is not a verified label or training data."))
+        if st.button(ui_text("Withdraw my pending sample"), key="feedback_withdraw"):
             removed = _withdraw_review_sample(
                 st.session_state["feedback_sample_hash"],
                 st.session_state.get("feedback_session_key", ""),
             )
             st.session_state.pop("feedback_sample_hash", None)
             st.session_state.pop("feedback_sample_signature", None)
-            st.success("Pending sample withdrawn." if removed else "Pending sample was already removed.")
+            st.success(ui_text("Pending sample withdrawn.") if removed else ui_text("Pending sample was already removed."))
 
 
 
 with url_scan_tab:
     st.divider()
-    st.markdown("### Scan a URL")
-    st.write("Check one link without pasting the message. NULLYSIS checks public DNS, redirects using HEAD requests, TLS, domain registration and available threat feeds. It never loads page content or runs scripts.")
-    with st.expander("Privacy and scan limits", expanded=False):
-        st.caption("The URL hostname may be sent to public DNS and RDAP. HEAD requests send the URL path to redirect hosts. URL reputation may use configured sources. Do not scan a URL you do not want disclosed to those services.")
+    st.markdown(f"### {ui_text('Scan a URL')}")
+    st.write(ui_text("Check one link without pasting the message. NULLYSIS checks public DNS, redirects using HEAD requests, TLS, domain registration and available threat feeds. It never loads page content or runs scripts."))
+    with st.expander(ui_text("Privacy and scan limits"), expanded=False):
+        st.caption(ui_text("The URL hostname may be sent to public DNS and RDAP. HEAD requests send the URL path to redirect hosts. URL reputation may use configured sources. Do not scan a URL you do not want disclosed to those services."))
     with st.form("standalone_url_scan_form", border=False):
-        url_to_scan = st.text_input("URL to scan", placeholder="https://example.com/path", key="standalone_url")
-        claimed_organisation = st.text_input("Claimed organisation (optional)", placeholder="Enter the name shown in the message", key="url_claimed_org")
-        scan_submitted = st.form_submit_button("Scan URL", width="stretch")
+        url_to_scan = st.text_input(ui_text("URL to scan"), placeholder="https://example.com/path", key="standalone_url")
+        claimed_organisation = st.text_input(ui_text("Claimed organisation (optional)"), placeholder=ui_text("Enter the name shown in the message"), key="url_claimed_org")
+        scan_submitted = st.form_submit_button(ui_text("Scan URL"), width="stretch")
     if scan_submitted:
         st.session_state.pop("standalone_url_scan_error", None)
         st.session_state.pop("standalone_url_scan_report", None)
         try:
-            with st.spinner("Checking DNS, redirects, TLS and available threat sources…"):
+            with st.spinner(ui_text("Checking DNS, redirects, TLS and available threat sources…")):
                 load_runtime_secrets()
                 investigation = run_investigation(
                     engine=load_unified_engine(), mode="url", url=url_to_scan,
@@ -1602,146 +1681,150 @@ with url_scan_tab:
         except URLScanError as error:
             st.session_state["standalone_url_scan_error"] = str(error)
         except Exception as error:
-            st.session_state["standalone_url_scan_error"] = f"The scan could not complete ({type(error).__name__}). No page content was executed."
+            st.session_state["standalone_url_scan_error"] = ui_text("The scan could not complete ({error_type}). No page content was executed.").format(error_type=type(error).__name__)
     if st.session_state.get("standalone_url_scan_error"):
-        st.error(st.session_state["standalone_url_scan_error"], title="URL scan unavailable")
+        st.error(ui_text(st.session_state["standalone_url_scan_error"]), title=ui_text("URL scan unavailable"))
     scan_report = st.session_state.get("standalone_url_scan_report")
     if scan_report:
         if scan_report["overall"] == "source_listed_match":
-            st.error("A threat source listed this exact URL. Check the source match and retrieval time below.", title="Threat source match")
+            st.error(ui_text("A threat source listed this exact URL. Check the source match and retrieval time below."), title=ui_text("Threat source match"))
         elif scan_report["dns"]["status"] == "blocked_private_or_reserved":
-            st.warning("The URL resolved to a private or reserved address. No HTTP request was made.", title="Scan blocked")
+            st.warning(ui_text("The URL resolved to a private or reserved address. No HTTP request was made."), title=ui_text("Scan blocked"))
         else:
-            st.info("No confirmed threat-feed match was returned. This is inconclusive and does not mean the URL is safe.", title="Inconclusive scan")
+            st.info(ui_text("No confirmed threat-feed match was returned. This is inconclusive and does not mean the URL is safe."), title=ui_text("Inconclusive scan"))
         dns_col, tls_col, reputation_col = st.columns(3)
-        dns_col.metric("Public DNS", scan_report["dns"]["status"].replace("_", " ").title())
-        tls_col.metric("TLS", scan_report["tls"]["status"].replace("_", " ").title())
-        reputation_col.metric("Threat match", "Listed" if scan_report["overall"] == "source_listed_match" else "None confirmed")
-        with st.expander("Advanced scan evidence", expanded=False):
-            st.markdown("**DNS**")
+        dns_col.metric(ui_text("Public DNS"), ui_text(scan_report["dns"]["status"]))
+        tls_col.metric(ui_text("TLS"), ui_text(scan_report["tls"]["status"]))
+        reputation_col.metric(ui_text("Threat match"), ui_text("Listed") if scan_report["overall"] == "source_listed_match" else ui_text("None confirmed"))
+        with st.expander(ui_text("Advanced scan evidence"), expanded=False):
+            st.markdown(f"**{ui_text('DNS')}**")
             if scan_report["dns"].get("addresses"):
                 st.write(", ".join(scan_report["dns"]["addresses"]))
             else:
-                st.write(scan_report["dns"].get("detail") or scan_report["dns"].get("error") or scan_report["dns"]["status"])
-            st.markdown("**Redirects (HEAD only)**")
+                st.write(scan_report["dns"].get("detail") or scan_report["dns"].get("error") or ui_text(scan_report["dns"]["status"]))
+            st.markdown(f"**{ui_text('Redirects (HEAD only)')}**")
             if scan_report["redirects"]["chain"]:
                 for hop in scan_report["redirects"]["chain"]:
-                    st.write(f"{hop.get('status_code', hop.get('status'))}: {hop['url']}")
+                    hop_state = hop.get('status_code', hop.get('status'))
+                    st.write(f"{hop_state if isinstance(hop_state, int) else ui_text(hop_state)}: {hop['url']}")
             else:
-                st.write(scan_report["redirects"]["status"])
-            st.markdown("**TLS certificate**")
-            st.write(scan_report["tls"].get("certificate") or scan_report["tls"]["status"])
-            st.markdown("**Threat sources**")
+                st.write(ui_text(scan_report["redirects"]["status"]))
+            st.markdown(f"**{ui_text('TLS certificate')}**")
+            st.write(scan_report["tls"].get("certificate") or ui_text(scan_report["tls"]["status"]))
+            st.markdown(f"**{ui_text('Threat sources')}**")
             if scan_report["reputation"]["findings"]:
                 for item in scan_report["reputation"]["findings"]:
                     source_status=item.get("status", "unknown").replace("_", " ").title()
-                    st.write(f"{item.get('source', 'Source')}: {source_status} · retrieved {item.get('retrieved_at', 'time unavailable')}")
+                    st.write(f"{item.get('source', ui_text('Source'))}: {ui_text(source_status)} · {ui_text('retrieved')} {item.get('retrieved_at', ui_text('time unavailable'))}")
             else:
-                st.write(scan_report["reputation"]["status"])
-            st.markdown("**Domain registration**")
-            st.write(scan_report["identity"]["findings"] or scan_report["identity"]["status"])
+                st.write(ui_text(scan_report["reputation"]["status"]))
+            st.markdown(f"**{ui_text('Domain registration')}**")
+            st.write(scan_report["identity"]["findings"] or ui_text(scan_report["identity"]["status"]))
             if scan_report.get("lookalike_hint"):
-                st.warning(scan_report["lookalike_hint"]["assessment"], title="Name comparison is inconclusive")
+                st.warning(ui_text(scan_report["lookalike_hint"]["assessment"]), title=ui_text("Name comparison is inconclusive"))
             for limitation in scan_report["limitations"]:
-                st.caption(limitation)
-            st.caption(f"Checked at {scan_report['retrieved_at']} · Page content fetched: {scan_report['safety']['page_content_fetched']} · Scripts executed: {scan_report['safety']['javascript_executed']}")
-        with st.expander("Related public guidance", expanded=False):
+                st.caption(ui_text(limitation))
+            st.caption(ui_text("Checked at {time} · Page content fetched: {content} · Scripts executed: {scripts}").format(
+                time=scan_report['retrieved_at'], content=scan_report['safety']['page_content_fetched'],
+                scripts=scan_report['safety']['javascript_executed']))
+        with st.expander(ui_text("Related public guidance"), expanded=False):
             # A blocked URL (for example a private/reserved address) does not
             # need public pattern lookup, so this context is intentionally None.
             url_context = st.session_state.get("standalone_url_context") or {}
             if url_context.get("explanations"):
                 for explanation in url_context["explanations"]:
-                    st.write(explanation)
+                    st.write(ui_text(explanation))
             for article in url_context.get("articles", []):
                 st.markdown(f"**[{article['title']}]({article['url']})** · {article['publisher']} · {article['date_label']}")
                 st.caption(f"{article['classification']} · {article['headline_kind'].replace('_', ' ')} · {article['summary']}")
             if not url_context.get("articles"):
-                st.caption(url_context.get("message", "No related public guidance is available."))
+                    st.caption(ui_text(url_context.get("message", "No related public guidance is available.")))
         url_reporting = st.session_state.get("standalone_url_reporting", {})
         if url_reporting.get("area"):
-            st.caption(f"Postal lookup area: {url_reporting['area']} · This is a location hint, not a police-jurisdiction determination.")
+            st.caption(ui_text("Postal lookup area: {area} · This is a location hint, not a police-jurisdiction determination.").format(area=url_reporting['area']))
         for route in url_reporting.get("routes", []):
-            st.markdown(f"**{route['name']}** · [Open reporting page]({route['website']})")
+            st.markdown(f"**{route['name']}** · [{ui_text('Open reporting page')}]({route['website']})")
             if route.get("contact"):
-                st.write(f"Contact: {route['contact']}")
-            st.caption(f"{route['method']} Source: [{route['source']}]({route['source_url']}).")
+                st.write(f"{ui_text('Contact')}: {route['contact']}")
+            st.caption(f"{ui_text(route['method'])} {ui_text('Source')}: [{route['source']}]({route['source_url']}).")
         for route in url_reporting.get("discovered", []):
-            st.markdown(f"**{route['name']}** · [Open candidate page]({route['website']})")
+            st.markdown(f"**{route['name']}** · [{ui_text('Open candidate page')}]({route['website']})")
             if route.get("contact"):
-                st.caption(f"Number in search-result snippet: {route['contact']} · not independently verified; confirm on the linked agency page.")
-            st.caption(f"{route['method']} Candidate found dynamically; verify details on the linked page before use.")
+                st.caption(ui_text("Number in search-result snippet: {contact} · not independently verified; confirm on the linked agency page.").format(contact=route['contact']))
+            st.caption(f"{ui_text(route['method'])} {ui_text('Candidate found dynamically; verify details on the linked page before use.')}")
         if url_reporting.get("message"):
-            st.info(url_reporting["message"])
+            st.info(ui_text(url_reporting["message"]))
         if url_reporting.get("errors"):
-            st.caption("Local reporting lookup was incomplete; no contact details were inferred.")
+            st.caption(ui_text("Local reporting lookup was incomplete; no contact details were inferred."))
 
 
 with reporting_tab:
-    st.markdown('<div class="eyebrow">GLOBAL DIRECTORY</div>', unsafe_allow_html=True)
-    st.markdown('<div class="section-heading">Official reporting contacts</div>', unsafe_allow_html=True)
+    st.markdown(f'<div class="eyebrow">{ui_text("GLOBAL DIRECTORY")}</div>', unsafe_allow_html=True)
+    st.markdown(f'<div class="section-heading">{ui_text("Official reporting contacts")}</div>', unsafe_allow_html=True)
     country_code = st.session_state.get("reporting_country", "IN")
     row = country_record(country_code)
     if row:
         st.markdown(f"### {row['country']} ({row['iso2']})")
-        st.caption("National contact information is shown without requiring a postal code. Verified sources and review dates are included.")
+        st.caption(ui_text("National contact information is shown without requiring a postal code. Verified sources and review dates are included."))
         national = row["national_cybercrime_agency"]
         if row["coverage_status"] == "verified_national_route":
-            st.markdown(f"**National reporting agency**  \n{national['value']}")
-            st.markdown(f"**Complaint/report website**  \n[{row['complaint_website']['value']}]({row['complaint_website']['value']})")
+            st.markdown(f"**{ui_text('National reporting agency')}**  \n{national['value']}")
+            st.markdown(f"**{ui_text('Complaint/report website')}**  \n[{row['complaint_website']['value']}]({row['complaint_website']['value']})")
             helpline = row["cybercrime_fraud_helpline"]
             if helpline["value"]:
-                st.markdown(f"**Cybercrime/fraud helpline**  \n{helpline['value']}")
+                st.markdown(f"**{ui_text('Cybercrime/fraud helpline')}**  \n{helpline['value']}")
             elif helpline["status"] == "not_published":
-                st.markdown("**Helpline**  \nNo helpline is published in the cited directory source.")
+                st.markdown(f"**{ui_text('Helpline')}**  \n{ui_text('No helpline is published in the cited directory source.')}")
             else:
-                st.markdown("**Helpline**  \nNo verified national helpline is currently listed.")
+                st.markdown(f"**{ui_text('Helpline')}**  \n{ui_text('No verified national helpline is currently listed.')}")
             email = row["official_reporting_email"]
             if email["value"]:
-                st.markdown(f"**Official reporting email**  \n[{email['value']}](mailto:{email['value']})")
+                st.markdown(f"**{ui_text('Official reporting email')}**  \n[{email['value']}](mailto:{email['value']})")
             elif email["status"] == "not_published":
-                st.markdown("**Official reporting email**  \nThe official source says no email contact is published for this route.")
+                st.markdown(f"**{ui_text('Official reporting email')}**  \n{ui_text('The official source says no email contact is published for this route.')}")
             else:
-                st.markdown("**Official reporting email**  \nNo verified national reporting email is currently listed.")
+                st.markdown(f"**{ui_text('Official reporting email')}**  \n{ui_text('No verified national reporting email is currently listed.')}")
             if row.get("reporting_method"):
-                st.write(row["reporting_method"])
-            st.caption(f"Verified {row.get('verification_date') or 'date unavailable'} · Source: [{national['source_url']}]({national['source_url']})")
+                st.write(ui_text(row["reporting_method"]))
+            st.caption(f'{ui_text("Verified")} {row.get("verification_date") or ui_text("date unavailable")} · [{ui_text("Source")}]({national["source_url"]})')
             for extra in row.get("additional_routes", []):
                 with st.container(border=True):
                     st.markdown(f"**{extra['name']}** · {extra.get('role', '')}")
                     if extra.get("contact"):
-                        st.write(f"Contact: {extra['contact']}")
-                    st.markdown(f"[Open official page]({extra['website']})")
-                    st.caption(f"Verified {extra.get('verification_date') or 'date unavailable'} · [Source]({extra.get('source_url') or extra['website']})")
+                        st.write(f"{ui_text('Contact')}: {extra['contact']}")
+                    st.markdown(f"[{ui_text('Open official page')}]({extra['website']})")
+                    source_url = extra.get('source_url') or extra['website']
+                    st.caption(f'{ui_text("Verified")} {extra.get("verification_date") or ui_text("date unavailable")} · [{ui_text("Source")}]({source_url})')
         else:
-            st.info("No verified national cybercrime reporting contact is currently maintained for this country. This does not mean the country has no service; NULLYSIS will not guess an agency or contact.")
+            st.info(ui_text("No verified national cybercrime reporting contact is currently maintained for this country. This does not mean the country has no service; NULLYSIS will not guess an agency or contact."))
             for field_name, label in [("national_cybercrime_agency", "Agency"), ("cybercrime_fraud_helpline", "Helpline"),
                                       ("official_reporting_email", "Email"), ("complaint_website", "Complaint website")]:
                 field = row[field_name]
                 if field.get("value"):
-                    st.write(f"{label}: {field['value']}")
+                    st.write(f"{ui_text(label)}: {field['value']}")
                 else:
-                    st.caption(f"{label}: not verified in the current directory")
+                    st.caption(ui_text("{label}: not verified in the current directory").format(label=ui_text(label)))
 
         technical_contacts = row.get("technical_response_contacts", [])
         if technical_contacts:
-            st.markdown("#### Technical incident-response contact")
-            st.caption("This is a FIRST-listed national/government technical response team. It is not necessarily a public scam-reporting or police service; the listing is not independently verified by NULLYSIS.")
+            st.markdown(f"#### {ui_text('Technical incident-response contact')}")
+            st.caption(ui_text("This is a FIRST-listed national/government technical response team. It is not necessarily a public scam-reporting or police service; the listing is not independently verified by NULLYSIS."))
             for contact in technical_contacts:
                 with st.container(border=True):
                     st.markdown(f"**{contact['name']}**")
                     if contact.get("email"):
-                        st.markdown(f"Email: [{contact['email']}](mailto:{contact['email']})")
+                        st.markdown(f"{ui_text('Email')}: [{contact['email']}](mailto:{contact['email']})")
                     if contact.get("phone"):
-                        st.write(f"Phone: {contact['phone']}")
+                        st.write(f"{ui_text('Phone')}: {contact['phone']}")
                     if contact.get("website"):
-                        st.markdown(f"[Team website]({contact['website']})")
-                    st.caption(f"Listed in FIRST public team directory · retrieved {contact.get('retrieved_on', 'date unavailable')} · [Source]({contact['source_url']})")
+                        st.markdown(f"[{ui_text('Team website')}]({contact['website']})")
+                    st.caption(f'{ui_text("Listed in FIRST public team directory")} · {ui_text("retrieved")} {contact.get("retrieved_on", ui_text("date unavailable"))} · [{ui_text("Source")}]({contact["source_url"]})')
 
         st.divider()
-        st.markdown("#### Technical incident-response teams")
-        st.caption("Optional FIRST directory lookup. These are technical response contacts, not necessarily police or citizen complaint services.")
-        if st.button("Check FIRST incident-response teams", key="check_first_teams"):
-            with st.spinner("Checking the public incident-response directory…"):
+        st.markdown(f"#### {ui_text('Technical incident-response teams')}")
+        st.caption(ui_text("Optional FIRST directory lookup. These are technical response contacts, not necessarily police or citizen complaint services."))
+        if st.button(ui_text("Check FIRST incident-response teams"), key="check_first_teams"):
+            with st.spinner(ui_text("Checking the public incident-response directory…")):
                 st.session_state["first_team_result"] = {
                     "country": row["iso2"],
                     "result": lookup_first_incident_teams(row["iso2"]),
@@ -1753,16 +1836,16 @@ with reporting_tab:
                 for team in result["teams"]:
                     st.markdown(f"**{team['name']}**")
                     if team.get("phone") or team.get("contact"):
-                        st.write(f"Phone: {team.get('contact') or team.get('phone')}")
+                        st.write(f"{ui_text('Phone')}: {team.get('contact') or team.get('phone')}")
                     if team.get("email"):
-                        st.write(f"Email: {team['email']}")
+                        st.write(f"{ui_text('Email')}: {team['email']}")
                     if team.get("website"):
-                        st.markdown(f"[Team website]({team['website']})")
-                    st.caption(f"{team['role_note']} · [FIRST source]({team['source_url']})")
+                        st.markdown(f"[{ui_text('Team website')}]({team['website']})")
+                    st.caption(f"{ui_text(team['role_note'])} · [FIRST {ui_text('Source')}]({team['source_url']})")
             elif result["status"] == "unavailable":
-                st.caption("FIRST could not be reached. National routes above remain available; no contact was inferred.")
+                st.caption(ui_text("FIRST could not be reached. National routes above remain available; no contact was inferred."))
             else:
-                st.caption("No matching national/government incident-response team is listed in FIRST for this country.")
+                st.caption(ui_text("No matching national/government incident-response team is listed in FIRST for this country."))
 
     roster_rows = [country_record(item) for item in COUNTRY_CODES]
     verified_count = sum(1 for item in roster_rows if item["coverage_status"] == "verified_national_route")
@@ -1771,7 +1854,11 @@ with reporting_tab:
     reporting_email_count = sum(1 for item in roster_rows if item["official_reporting_email"].get("value"))
     technical_country_count = sum(1 for item in roster_rows if item.get("technical_response_contacts"))
     st.divider()
-    st.caption(f"Coverage: {len(COUNTRY_CODES)} ISO-listed country/area records · {verified_count} manually source-reviewed national complaint routes · {portal_count} verified complaint portals · {helpline_count} published helpline contacts · {reporting_email_count} verified national reporting emails · {len(COUNTRY_CODES) - verified_count} records without a verified national route. FIRST lists technical response teams in {technical_country_count} countries; these are not citizen-reporting contacts. A field marked unverified does not mean no service exists. Roster source: [FIRST.org country API]({FIRST_COUNTRIES_SOURCE}).")
+    st.caption(ui_text("Coverage: {countries} ISO-listed country/area records · {routes} manually source-reviewed national complaint routes · {portals} verified complaint portals · {helplines} published helpline contacts · {emails} verified national reporting emails · {missing} records without a verified national route. FIRST lists technical response teams in {teams} countries; these are not citizen-reporting contacts. A field marked unverified does not mean no service exists. Roster source: [FIRST.org country API]({source}).").format(
+        countries=len(COUNTRY_CODES), routes=verified_count, portals=portal_count,
+        helplines=helpline_count, emails=reporting_email_count,
+        missing=len(COUNTRY_CODES) - verified_count, teams=technical_country_count,
+        source=FIRST_COUNTRIES_SOURCE))
 
 
 # =========================================================
@@ -1781,29 +1868,28 @@ with reporting_tab:
 with intelligence_tab:
 
     st.markdown(
-        '<div class="eyebrow">WORLDWIDE CYBERSECURITY MONITOR</div>',
+        f'<div class="eyebrow">{ui_text("WORLDWIDE CYBERSECURITY MONITOR")}</div>',
         unsafe_allow_html=True
     )
 
     st.markdown(
-        '<div class="section-heading">Global Threat Intelligence</div>',
+        f'<div class="section-heading">{ui_text("Global Threat Intelligence")}</div>',
         unsafe_allow_html=True
     )
 
     st.markdown(
         '<span class="live-dot"></span>'
         '<span style="color:#77796F;font-size:12px;">'
-        'Official source feeds · 15-minute cache'
+        f'{ui_text("Official source feeds · 15-minute cache")}'
         '</span>',
         unsafe_allow_html=True
     )
 
     st.write(
-        "Published security advisories, vulnerabilities, "
-        "phishing campaigns, malware and emerging digital threats."
+        ui_text("Published security advisories, vulnerabilities, phishing campaigns, malware and emerging digital threats.")
     )
 
-    if st.button("↻ Refresh intelligence"):
+    if st.button(ui_text("↻ Refresh intelligence")):
 
         fetch_rss_advisories.clear()
         fetch_certin.clear()
@@ -1811,13 +1897,13 @@ with intelligence_tab:
         st.rerun()
 
     if intelligence_tab.open:
-        with st.spinner("Retrieving published advisories..."):
+        with st.spinner(ui_text("Retrieving published advisories...")):
             rss_articles, source_errors, advisories_refreshed_at = fetch_rss_advisories()
             indian_articles = fetch_certin()
             scam_coverage = fetch_recent_scam_coverage()
     else:
         rss_articles, source_errors, advisories_refreshed_at, indian_articles = [], [], None, []
-        scam_coverage = {"status": "not_loaded", "articles": [], "message": "Open Global Intelligence to retrieve recent public reports."}
+        scam_coverage = {"status": "not_loaded", "articles": [], "message": ui_text("Open Global Intelligence to retrieve recent public reports.")}
 
     all_articles = indian_articles + rss_articles
 
@@ -1843,43 +1929,43 @@ with intelligence_tab:
     metric1, metric2 = st.columns(2)
 
     with metric1:
-        st.metric("Advisories retrieved", len(unique_articles))
+        st.metric(ui_text("Advisories retrieved"), len(unique_articles))
 
     with metric2:
         working_sources = (len(RSS_SOURCES) - len(source_errors)) + int(bool(indian_articles)) + int(scam_coverage.get("status") == "available")
-        st.metric("Source groups available", working_sources)
+        st.metric(ui_text("Source groups available"), working_sources)
 
     if scam_coverage.get("retrieved_at"):
-        st.caption(f"Official feeds refreshed {advisories_refreshed_at or 'date unavailable'} · Pattern coverage refreshed {scam_coverage['retrieved_at']}. Generic searches only; no submitted message text or identifiers are sent.")
+        st.caption(ui_text("Official feeds refreshed {feeds} · Pattern coverage refreshed {patterns}. Generic searches only; no submitted message text or identifiers are sent.").format(feeds=advisories_refreshed_at or ui_text("date unavailable"), patterns=scam_coverage['retrieved_at']))
     elif advisories_refreshed_at:
-        st.caption(f"Feeds last retrieved: {advisories_refreshed_at}")
+        st.caption(ui_text("Feeds last retrieved: {time}").format(time=advisories_refreshed_at))
 
-    st.markdown('<div class="section-heading">Recent scam and incident coverage</div>', unsafe_allow_html=True)
-    st.caption("These are related public headlines, not verified links to the message being investigated. Article bodies are not fetched by this search.")
+    st.markdown(f'<div class="section-heading">{ui_text("Recent scam and incident coverage")}</div>', unsafe_allow_html=True)
+    st.caption(ui_text("These are related public headlines, not verified links to the message being investigated. Article bodies are not fetched by this search."))
     if scam_coverage.get("articles"):
         for article in scam_coverage["articles"][:8]:
             with st.container(border=True):
                 st.subheader(article["title"])
-                st.caption(f"{article['publisher']} · Publisher country: {article.get('country', 'Not identified')} · {article.get('date_label', 'Publication date not supplied')}")
+                st.caption(f"{article['publisher']} · {ui_text('Publisher country')}: {article.get('country', ui_text('Not identified'))} · {article.get('date_label', ui_text('Publication date not supplied'))}")
                 st.write(article["summary"])
-                st.link_button("Open original article ↗", article["url"])
+                st.link_button(ui_text("Open original article ↗"), article["url"])
     else:
-        st.info(scam_coverage.get("message", "No related public coverage is available right now."))
+        st.info(ui_text(scam_coverage.get("message", "No related public coverage is available right now.")))
 
-    selected_region = st.selectbox(
-        "Filter by region",
-        [
-            "All regions",
-            "South Asia",
-            "North America",
-            "Europe",
-            "Asia Pacific"
-        ]
+    region_sources = ("All regions", "South Asia", "North America", "Europe", "Asia Pacific")
+    selected_region_label = st.selectbox(
+        ui_text("Filter by region"),
+        [ui_text(source) for source in region_sources],
+        key="intelligence_region",
+    )
+    selected_region = next(
+        source for source in region_sources if ui_text(source) == selected_region_label
     )
 
     search_term = st.text_input(
-        "Search advisories",
-        placeholder="Search a threat, vulnerability or keyword..."
+        ui_text("Search advisories"),
+        placeholder=ui_text("Search a threat, vulnerability or keyword..."),
+        key="intelligence_search",
     )
 
     visible = unique_articles
@@ -1902,15 +1988,14 @@ with intelligence_tab:
         ]
 
     st.markdown(
-        '<div class="section-heading">Latest published advisories</div>',
+        f'<div class="section-heading">{ui_text("Latest published advisories")}</div>',
         unsafe_allow_html=True
     )
 
     if not visible:
 
         st.warning(
-            "No advisories are currently available for this filter. "
-            "Try another region or check the official source websites."
+            ui_text("No advisories are currently available for this filter. Try another region or check the official source websites.")
         )
 
     else:
@@ -1920,9 +2005,7 @@ with intelligence_tab:
             # Native Streamlit card: no raw HTML rendering.
             with st.container(border=True):
 
-                st.caption(
-                    f"{item['source']}  ·  {item['region']}"
-                )
+                st.caption(f"{item['source']}  ·  {ui_text(item['region'])}")
 
                 st.subheader(item["title"])
 
@@ -1933,29 +2016,27 @@ with intelligence_tab:
                 else:
 
                     st.write(
-                        "Open the original source for full advisory details."
+                        ui_text("Open the original source for full advisory details.")
                     )
 
                 st.caption(
-                    f"Published: {item['date']}"
+                    f"{ui_text('Published')}: {item['date']}"
                 )
 
                 st.link_button(
-                    "Read original advisory ↗",
+                    ui_text("Read original advisory ↗"),
                     item["link"]
                 )
 
     if source_errors:
 
         st.caption(
-            "Some sources could not be reached during this refresh: "
+            ui_text("Some sources could not be reached during this refresh: ")
             + ", ".join(source_errors)
         )
 
     st.caption(
-        "Advisories are retrieved from the named publishers. "
-        "NULLYSIS does not independently verify reported incidents. "
-        "Feed availability and coverage may vary."
+        ui_text("Advisories are retrieved from the named publishers. NULLYSIS does not independently verify reported incidents. Feed availability and coverage may vary.")
     )
 
 
@@ -1966,28 +2047,28 @@ with intelligence_tab:
 with learn_tab:
 
     st.markdown(
-        '<div class="eyebrow">DIGITAL SAFETY KNOWLEDGE</div>',
+        f'<div class="eyebrow">{ui_text("DIGITAL SAFETY KNOWLEDGE")}</div>',
         unsafe_allow_html=True
     )
 
     st.markdown(
-        '<div class="section-heading">Learn. Recognise. Protect.</div>',
+        f'<div class="section-heading">{ui_text("Learn. Recognise. Protect.")}</div>',
         unsafe_allow_html=True
     )
 
-    st.write("Short practical guides. Each guide links to official advice; reporting routes vary by country.")
+    st.write(ui_text("Short practical guides. Each guide links to official advice; reporting routes vary by country."))
     for guide in load_safety_guides():
-        with st.expander(guide["title"]):
-            st.markdown("**How it works**")
-            st.write(guide["how_it_works"])
-            st.markdown("**Warning signs**")
+        with st.expander(ui_text(guide["title"])):
+            st.markdown(f"**{ui_text('How it works')}**")
+            st.write(ui_text(guide["how_it_works"]))
+            st.markdown(f"**{ui_text('Warning signs')}**")
             for sign in guide["warning_signs"]:
-                st.markdown(f"- {sign}")
-            st.markdown("**Prevent it**")
-            st.write(guide["prevent"])
-            st.markdown("**If this has already happened**")
-            st.write(guide["if_happened"])
-            st.markdown("**Official sources**")
+                st.markdown(f"- {ui_text(sign)}")
+            st.markdown(f"**{ui_text('Prevent it')}**")
+            st.write(ui_text(guide["prevent"]))
+            st.markdown(f"**{ui_text('If this has already happened')}**")
+            st.write(ui_text(guide["if_happened"]))
+            st.markdown(f"**{ui_text('Official sources')}**")
             for source in guide["sources"]:
                 st.markdown(f"- [{source['name']}]({source['url']})")
 
@@ -2004,12 +2085,12 @@ if feature_enabled("NULLYSIS_ENABLE_REVIEWER_CONSOLE", default=False):
 # FOOTER
 # =========================================================
 
-st.markdown("""
+st.markdown(f"""
 <div class="footer">
-    NULLYSIS · SEE BEYOND THE MESSAGE
+    NULLYSIS · {ui_text("SEE BEYOND THE MESSAGE")}
     <br><br>
-    AI-POWERED DIGITAL SAFETY INTELLIGENCE
+    {ui_text("AI-POWERED DIGITAL SAFETY INTELLIGENCE")}
     <br><br>
-    AI ASSESSMENTS ARE NOT VERIFIED PROOF.
+    {ui_text("AI ASSESSMENTS ARE NOT VERIFIED PROOF.")}
 </div>
 """, unsafe_allow_html=True)

@@ -3,6 +3,8 @@ import unittest
 import os
 import tempfile
 import json
+import base64
+import re
 from unittest.mock import patch
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -15,6 +17,122 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class ProductAppTests(unittest.TestCase):
+    def test_hindi_feature_flag_restores_english_only_ui(self):
+        with patch.dict(os.environ, {"NULLYSIS_ENABLE_HINDI_UI": "0"}):
+            app = AppTest.from_file(str(ROOT / "app" / "app.py"), default_timeout=60).run()
+        self.assertFalse(app.exception)
+        self.assertIn("⌂  Home", [tab.label for tab in app.tabs])
+        self.assertNotIn("ui_language", [widget.key for widget in app.selectbox])
+
+    def test_optional_hindi_ui_switches_and_restores_english(self):
+        app = AppTest.from_file(str(ROOT / "app" / "app.py"), default_timeout=60).run()
+        self.assertFalse(app.exception)
+        self.assertEqual(app.selectbox(key="ui_language").value, "English")
+        self.assertIn("⌂  Home", [tab.label for tab in app.tabs])
+
+        app.button(key="home_start_investigation").click().run()
+        app.text_area(key="investigation_message").set_value("Keep this investigation text.").run()
+        app.selectbox(key="reporting_country").select("SG").run()
+        app.selectbox(key="ui_language").select("हिन्दी").run()
+        self.assertFalse(app.exception)
+        self.assertIn("⌕  संदेश की जाँच करें", [tab.label for tab in app.tabs])
+        self.assertEqual(app.session_state["main_tabs"], "⌕  संदेश की जाँच करें")
+        self.assertEqual(app.text_area(key="investigation_message").value, "Keep this investigation text.")
+        self.assertEqual(app.session_state["reporting_country"], "SG")
+
+        app.selectbox(key="ui_language").select("English").run()
+        self.assertFalse(app.exception)
+        self.assertIn("⌂  Home", [tab.label for tab in app.tabs])
+        self.assertEqual(app.session_state["main_tabs"], "⌕  Investigate")
+        self.assertEqual(app.text_area(key="investigation_message").value, "Keep this investigation text.")
+        self.assertEqual(app.session_state["reporting_country"], "SG")
+
+    def test_hindi_url_reporting_intelligence_and_learning_screens(self):
+        app = AppTest.from_file(str(ROOT / "app" / "app.py"), default_timeout=90).run()
+        app.selectbox(key="ui_language").select("हिन्दी").run()
+        self.assertFalse(app.exception)
+        network_markup = next(item.value for item in app.markdown if '<img class="threat-network-illustration"' in item.value)
+        encoded_svg = re.search(r'src="data:image/svg\+xml;base64,([^\"]+)"', network_markup).group(1)
+        localized_svg = base64.b64decode(encoded_svg).decode("utf-8")
+        self.assertIn("संदिग्ध लिंक", localized_svg)
+        self.assertIn("नकली पहचान", localized_svg)
+        self.assertNotIn("GLOBAL SCAM &amp; PHISHING INTELLIGENCE", localized_svg)
+
+        app.session_state["main_tabs"] = "↗  URL की जाँच करें"
+        app.run()
+        self.assertTrue(any("URL की जाँच करें" in item.value for item in app.markdown if item.value.startswith("### ")))
+        app.text_input(key="standalone_url").set_value("http://127.0.0.1")
+        app.get("form_submit_button")[0].click().run()
+        self.assertFalse(app.exception)
+        self.assertTrue(any("निजी या आरक्षित पते" in item.value for item in app.warning))
+
+        app.session_state["main_tabs"] = "◎  शिकायत निर्देशिका"
+        app.run()
+        self.assertTrue(any("आधिकारिक शिकायत संपर्क" in item.value for item in app.markdown))
+
+        app.session_state["main_tabs"] = "◈  वैश्विक खतरा जानकारी"
+        app.run()
+        self.assertTrue(any("वैश्विक खतरा जानकारी" in item.value for item in app.markdown))
+
+        app.session_state["main_tabs"] = "▤  सीखें और सुरक्षित रहें"
+        app.run()
+        self.assertTrue(any("फ़िशिंग और नकली लिंक" in item.label for item in app.expander))
+        self.assertTrue(any("अचानक आया संदेश" in item.value for item in app.markdown))
+        self.assertFalse(app.exception)
+
+    def test_all_five_verdicts_render_in_hindi_without_changing_result_values(self):
+        summaries = {
+            "BENIGN": "No harmful request was established in the supplied text; this does not authenticate the sender.",
+            "SPAM": "The text resembles unsolicited or promotional messaging; this is distinct from a fraud finding.",
+            "SUSPICIOUS": "Concerning language or actions need independent verification; fraud is not established.",
+            "FRAUD": "A source scam-pattern classification, verified threat-feed match or strongly coercive harmful-action pattern was detected. Sender identity is not established.",
+            "INSUFFICIENT EVIDENCE": "Available evidence is not enough to classify this message reliably.",
+        }
+        hindi_labels = {
+            "BENIGN": "हानिरहित", "SPAM": "अनचाहा संदेश", "SUSPICIOUS": "संदिग्ध",
+            "FRAUD": "धोखाधड़ी", "INSUFFICIENT EVIDENCE": "पर्याप्त प्रमाण नहीं",
+        }
+
+        def fake_investigation(**kwargs):
+            verdict = kwargs["text"].split(":", 1)[0]
+            severity = {"BENIGN": "low", "SPAM": "low", "SUSPICIOUS": "elevated",
+                        "FRAUD": "high", "INSUFFICIENT EVIDENCE": "unknown"}[verdict]
+            return {
+                "status": "ok",
+                "analysis": {
+                    "analysis_id": f"ui-test-{verdict}",
+                    "layers": {"L3": {"layer": "L3", "findings": [{"intents": []}]}},
+                    "risk": {"verdict": verdict, "severity": severity, "summary": summaries[verdict],
+                             "observed_evidence": []},
+                    "response": {"country": "IN", "recommended_steps": ["Next safety step."]},
+                },
+                "model_signals": {"production_unified": {"heads": {}}},
+            }
+
+        with patch("src.intelligence_v2.service.run_investigation", side_effect=fake_investigation):
+            for verdict, hindi_label in hindi_labels.items():
+                app = AppTest.from_file(str(ROOT / "app" / "app.py"), default_timeout=90).run()
+                app.button(key="home_start_investigation").click().run()
+                app.selectbox(key="ui_language").select("हिन्दी").run()
+                app.text_area(key="investigation_message").set_value(f"{verdict}: test display only").run()
+                app.button(key="analyse_investigation").click().run()
+                self.assertFalse(app.exception)
+                self.assertTrue(any(item.value == f"## {hindi_label}" for item in app.markdown))
+                self.assertTrue(any("जोखिम सूचकांक" in item.value for item in app.html))
+                self.assertEqual(app.session_state["last_investigation"]["report"].risk["verdict"], verdict)
+
+    def test_optional_reviewer_console_uses_the_shared_hindi_catalog(self):
+        with tempfile.TemporaryDirectory(dir=ROOT, prefix="review_locale_test_") as tmp:
+            with patch.dict(os.environ, {
+                "NULLYSIS_ENABLE_REVIEWER_CONSOLE": "1",
+                "NULLYSIS_HUMAN_REVIEW_DB_PATH": str(Path(tmp) / "review.sqlite"),
+            }):
+                app = AppTest.from_file(str(ROOT / "app" / "app.py"), default_timeout=60).run()
+                app.selectbox(key="ui_language").select("हिन्दी").run()
+        self.assertFalse(app.exception)
+        self.assertTrue(any("मानवीय समीक्षा कंसोल" in item.label for item in app.expander))
+        self.assertTrue(any("स्थानीय SQLite भंडारण" in item.value for item in app.warning))
+
     @unittest.skipUnless("en" in cached_ocr_languages(), "English EasyOCR model is not cached")
     def test_screenshot_upload_extracts_reviewable_text_in_streamlit(self):
         fixture = ROOT / "tests" / "fixtures" / "ocr" / "english.png"
@@ -30,6 +148,31 @@ class ProductAppTests(unittest.TestCase):
         self.assertIn("982314", extracted)
         self.assertEqual(app.session_state["investigation_source"], "screenshot_ocr")
         self.assertTrue(any("OCR extracted this text locally" in item.value for item in app.success))
+
+    @unittest.skipUnless("hi" in cached_ocr_languages(), "Hindi EasyOCR model is not cached")
+    def test_hindi_screenshot_ocr_workflow_keeps_extracted_evidence_original(self):
+        fixture = ROOT / "tests" / "fixtures" / "ocr" / "hindi.png"
+        app = AppTest.from_file(str(ROOT / "app" / "app.py"), default_timeout=120).run()
+        app.button(key="home_start_investigation").click().run()
+        app.selectbox(key="ui_language").select("हिन्दी").run()
+        app.file_uploader[0].set_value((fixture.name, fixture.read_bytes(), "image/png")).run()
+
+        language = app.selectbox(key="ocr_language")
+        requested = next(value for value in language.options if str(value).startswith("हिंदी (") and "मिश्रित" not in str(value))
+        language.select(requested).run()
+        extract_button = next(button for button in app.button if button.label == "स्क्रीनशॉट से पाठ निकालें")
+        extract_button.click().run()
+
+        self.assertFalse(app.exception)
+        extracted = next(area.value for area in app.text_area if area.key == "investigation_message")
+        self.assertTrue(extracted.strip())
+        self.assertEqual(app.session_state["investigation_source"], "screenshot_ocr")
+        self.assertTrue(any("OCR ने यह पाठ" in item.value for item in app.success))
+        app.selectbox(key="ui_language").select("English").run()
+        self.assertFalse(app.exception)
+        self.assertEqual(next(area.value for area in app.text_area if area.key == "investigation_message"), extracted)
+        self.assertEqual(app.session_state["main_tabs"], "⌕  Investigate")
+        self.assertEqual(app.session_state["ocr_language"], "Hindi (cached locally)")
 
     def test_home_advisory_country_reporting_ctas_and_dismissal(self):
         app = AppTest.from_file(str(ROOT / "app" / "app.py"), default_timeout=60).run()
