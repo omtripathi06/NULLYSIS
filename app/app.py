@@ -104,6 +104,14 @@ def sync_language_selection(widget_key: str) -> None:
     preserve_navigation_after_language_change()
 
 
+def sync_advisory_language_selection(widget_key: str) -> None:
+    """Refresh the entire dialog after changing its locale."""
+    sync_language_selection(widget_key)
+    # A full rerun rebuilds the dialog's static HTML from the newly selected
+    # locale. The dialog remains open because dismissal is stored separately.
+    st.rerun()
+
+
 def sync_country_selection(widget_key: str) -> None:
     st.session_state["reporting_country"] = st.session_state.get(
         widget_key, "IN"
@@ -1180,6 +1188,18 @@ def choose_launch_advisory(advisories):
     return advisory
 
 
+def initialize_home_advisory():
+    """Select an optional homepage advisory without blocking the application."""
+    try:
+        advisory_rows = load_home_advisories()
+        return choose_launch_advisory(advisory_rows)
+    except Exception:
+        LOGGER.exception(
+            "Home advisory initialization failed; continuing without the optional advisory"
+        )
+        return None
+
+
 def launch_advisory_reporting_markup(country_code):
     """Render only contacts already verified in the reporting directory."""
     code = str(country_code or "IN").upper()
@@ -1247,6 +1267,11 @@ def dismiss_home_advisory():
 
 def dismiss_launch_advisory():
     st.session_state["launch_advisory_dismissed"] = True
+    if st.session_state.get("home_advisory") is None:
+        # Startup recovery may have left None in session state. Retry once when
+        # the user continues so a transient data/selection issue cannot hide
+        # the homepage advisory for the rest of the session.
+        st.session_state["home_advisory"] = initialize_home_advisory()
     # The launch advisory is a dialog fragment. Force an app rerun so its
     # conditional caller is skipped and Streamlit closes the modal.
     st.rerun()
@@ -1268,7 +1293,7 @@ def render_launch_advisory_content():
                 seed_selector_state(language_widget_key, "ui_language", "English")
                 st.segmented_control(
                     ui_text("Language"), options=("English", "हिन्दी"),
-                    key=language_widget_key, on_change=sync_language_selection,
+                    key=language_widget_key, on_change=sync_advisory_language_selection,
                     args=(language_widget_key,), label_visibility="collapsed",
                     help=ui_text("Language"), width="content",
                 )
@@ -1882,15 +1907,7 @@ def extract_text_from_image(uploaded_file, language_codes, allow_download=False)
 # =========================================================
 
 if "home_advisory" not in st.session_state:
-    try:
-        advisory_rows = load_home_advisories()
-        home_advisory = choose_launch_advisory(advisory_rows)
-    except Exception:
-        LOGGER.exception(
-            "Home advisory initialization failed; continuing without the optional advisory"
-        )
-        home_advisory = None
-    st.session_state["home_advisory"] = home_advisory
+    st.session_state["home_advisory"] = initialize_home_advisory()
 st.session_state.setdefault("home_advisory_panel_dismissed", False)
 st.session_state.setdefault("launch_advisory_dismissed", False)
 advisory = st.session_state.get("home_advisory")

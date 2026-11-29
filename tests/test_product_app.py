@@ -66,6 +66,24 @@ class ProductAppTests(unittest.TestCase):
         finally:
             st.cache_data.clear()
 
+    def test_continue_retries_advisory_when_startup_fallback_stored_none(self):
+        rows = json.loads(
+            (ROOT / "data" / "learning" / "home_advisories.json").read_text(encoding="utf-8")
+        )["advisories"]
+        with patch(
+            "src.intelligence_v2.ui_presentation.choose_home_advisory",
+            side_effect=[TypeError("transient startup failure"), rows[0]],
+        ), self.assertLogs(level="ERROR"):
+            app = AppTest.from_file(str(ROOT / "app" / "app.py"), default_timeout=60).run()
+            self.assertFalse(app.exception)
+            self.assertIsNone(app.session_state["home_advisory"])
+
+            app.button(key="continue_to_nullysis").click().run()
+
+        self.assertFalse(app.exception)
+        self.assertEqual(app.session_state["home_advisory"]["id"], rows[0]["id"])
+        self.assertTrue(any(rows[0]["heading"] in item.value for item in app.markdown))
+
     def test_empty_advisory_data_does_not_block_startup(self):
         original_read_text = Path.read_text
 
