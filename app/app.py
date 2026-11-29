@@ -1239,18 +1239,22 @@ def navigate_to_tab(tab_label):
 
 def dismiss_home_advisory():
     st.session_state["home_advisory_dismissed"] = True
+
+
+def dismiss_launch_advisory():
+    st.session_state["launch_advisory_dismissed"] = True
     # The launch advisory is a dialog fragment. Force an app rerun so its
     # conditional caller is skipped and Streamlit closes the modal.
     st.rerun()
 
 
 @st.dialog(ui_text("A security note before you continue"), width="large", position="center", dismissible=False)
-def render_launch_advisory(advisory):
+def render_launch_advisory():
     with st.container(key="launch_advisory_overlay"):
-        render_launch_advisory_content(advisory)
+        render_launch_advisory_content()
 
 
-def render_launch_advisory_content(advisory):
+def render_launch_advisory_content():
     with st.container(key="launch_advisory_card"):
         with st.container(key="launch_advisory_controls", horizontal=True,
                           horizontal_alignment="right", vertical_alignment="center",
@@ -1286,28 +1290,15 @@ def render_launch_advisory_content(advisory):
                 key="dismiss_launch_advisory",
                 help=ui_text("Close this advisory and continue to NULLYSIS."),
                 icon=":material/close:",
-                on_click=dismiss_home_advisory,
+                on_click=dismiss_launch_advisory,
                 width="content",
             )
 
-        advisory_content = ""
-        if isinstance(advisory, dict):
-            advisory_content = (
-                f'<div class="launch-advisory-kicker">{escape(ui_text("A practical safety note"))} · '
-                f'{escape(ui_text(advisory["category"]))}</div>'
-                f'<h1 class="launch-advisory-heading" id="launch-advisory-heading">'
-                f'{escape(ui_text(advisory["heading"]))}</h1>'
-                f'<p class="launch-advisory-message">{escape(ui_text(advisory["message"]))}</p>'
-                f'<div class="launch-advisory-action"><div class="launch-advisory-action-label">'
-                f'{escape(ui_text("One useful step"))}</div>'
-                f'<p class="launch-advisory-action-copy">{escape(ui_text(advisory["action"]))}</p></div>'
-            )
         st.markdown(
             f'<img class="launch-advisory-watermark" src="{LOGO_SVG_DATA_URI}" '
             f'alt="" aria-hidden="true">'
             f'<div class="launch-advisory-brandline"><img src="{LOGO_SVG_DATA_URI}" '
             f'alt="{escape(ui_text("NULLYSIS N mark"), quote=True)}"></div>'
-            f'{advisory_content}'
             f'<div class="launch-ai-assessment-notice"><h2>{escape(ui_text("UNDER DEVELOPMENT — AI ASSESSMENT NOTICE"))}</h2>'
             f'<p>{escape(ui_text("NULLYSIS is an evolving AI-assisted security tool. Its assessments are probabilistic and may be incomplete or inaccurate. A result should not be treated as a definitive determination that any message, link, or activity is safe or fraudulent. Always verify suspicious activity through official sources."))}</p></div>'
             f'{launch_advisory_reporting_markup(st.session_state.get("reporting_country", "IN"))}',
@@ -1320,6 +1311,34 @@ def render_launch_advisory_content(advisory):
                 type="primary",
                 icon=":material/arrow_forward:",
                 width="stretch",
+                on_click=dismiss_launch_advisory,
+            )
+
+
+def render_home_advisory(advisory):
+    """Show the selected rotating advisory in its original homepage position."""
+    if not isinstance(advisory, dict):
+        return
+    with st.container(key="home_advisory"):
+        advisory_col, close_col = st.columns([9, 0.6], vertical_alignment="top")
+        with advisory_col:
+            st.markdown(
+                f'<div class="security-advisory"><div class="security-advisory-label">'
+                f'{escape(ui_text("SECURITY ADVISORY"))} · {escape(ui_text(advisory["category"]))}</div>'
+                f'<h3>{escape(ui_text(advisory["heading"]))}</h3>'
+                f'<p>{escape(ui_text(advisory["message"]))}</p>'
+                f'<div class="security-advisory-foot"><strong>{escape(ui_text("One useful step"))}</strong> · '
+                f'{escape(ui_text(advisory["action"]))}</div></div>',
+                unsafe_allow_html=True,
+            )
+            st.markdown(
+                launch_advisory_reporting_markup(st.session_state.get("reporting_country", "IN")),
+                unsafe_allow_html=True,
+            )
+        with close_col:
+            st.button(
+                "×", key="dismiss_home_advisory",
+                help=ui_text("Dismiss this advisory for this session."),
                 on_click=dismiss_home_advisory,
             )
 
@@ -1866,9 +1885,10 @@ if "home_advisory" not in st.session_state:
         )
         home_advisory = None
     st.session_state["home_advisory"] = home_advisory
-    st.session_state["home_advisory_dismissed"] = False
+st.session_state.setdefault("home_advisory_dismissed", False)
+st.session_state.setdefault("launch_advisory_dismissed", False)
 advisory = st.session_state.get("home_advisory")
-launch_advisory_open = not st.session_state.get("home_advisory_dismissed", False)
+launch_advisory_open = not st.session_state.get("launch_advisory_dismissed", False)
 
 with st.container(key="brand_header"):
     left, right = st.columns([0.52, 3], vertical_alignment="center")
@@ -1929,7 +1949,7 @@ home_tab, investigate_tab, url_scan_tab, reporting_tab, intelligence_tab, learn_
 ], default=TAB_HOME, key="main_tabs", on_change="rerun")
 
 if launch_advisory_open:
-    render_launch_advisory(advisory)
+    render_launch_advisory()
 
 
 # =========================================================
@@ -1937,8 +1957,11 @@ if launch_advisory_open:
 # =========================================================
 
 with home_tab:
+    if advisory and not launch_advisory_open and not st.session_state.get("home_advisory_dismissed", False):
+        render_home_advisory(advisory)
+
     animate_home_wordmark = (
-        st.session_state.get("home_advisory_dismissed", True)
+        st.session_state.get("launch_advisory_dismissed", False)
         and not st.session_state.get("home_brand_animation_seen", False)
     )
     home_brand_letters = "".join(
