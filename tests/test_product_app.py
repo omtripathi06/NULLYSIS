@@ -39,6 +39,13 @@ class ProductAppTests(unittest.TestCase):
         self.assertFalse(app.session_state["home_advisory_dismissed"])
         self.assertTrue(any("Home advisory initialization failed" in row for row in captured.output))
         self.assertTrue(any("Traceback" in row for row in captured.output))
+        self.assertTrue(any(button.key == "continue_to_nullysis" for button in app.button))
+        self.assertTrue(any("AI ASSESSMENT NOTICE" in item.value for item in app.markdown))
+
+        app.button(key="continue_to_nullysis").click().run()
+        self.assertFalse(app.exception)
+        self.assertTrue(app.session_state["home_advisory_dismissed"])
+        self.assertFalse(any(button.key == "continue_to_nullysis" for button in app.button))
 
     def test_missing_advisory_file_does_not_block_startup(self):
         original_read_text = Path.read_text
@@ -94,6 +101,7 @@ class ProductAppTests(unittest.TestCase):
         self.assertIn(selected["id"], valid_ids)
         self.assertFalse(app.session_state["home_advisory_dismissed"])
         self.assertTrue(any(selected["heading"] in item.value for item in app.markdown))
+        self.assertTrue(any(button.key == "continue_to_nullysis" for button in app.button))
 
     def test_hindi_feature_flag_restores_english_only_ui(self):
         with patch.dict(os.environ, {"NULLYSIS_ENABLE_HINDI_UI": "0"}):

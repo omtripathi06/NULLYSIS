@@ -1259,19 +1259,24 @@ def render_launch_advisory_content(advisory):
                 width="content",
             )
 
+        advisory_content = ""
+        if isinstance(advisory, dict):
+            advisory_content = (
+                f'<div class="launch-advisory-kicker">{escape(ui_text("A practical safety note"))} · '
+                f'{escape(ui_text(advisory["category"]))}</div>'
+                f'<h1 class="launch-advisory-heading" id="launch-advisory-heading">'
+                f'{escape(ui_text(advisory["heading"]))}</h1>'
+                f'<p class="launch-advisory-message">{escape(ui_text(advisory["message"]))}</p>'
+                f'<div class="launch-advisory-action"><div class="launch-advisory-action-label">'
+                f'{escape(ui_text("One useful step"))}</div>'
+                f'<p class="launch-advisory-action-copy">{escape(ui_text(advisory["action"]))}</p></div>'
+            )
         st.markdown(
             f'<img class="launch-advisory-watermark" src="{LOGO_SVG_DATA_URI}" '
             f'alt="" aria-hidden="true">'
             f'<div class="launch-advisory-brandline"><img src="{LOGO_SVG_DATA_URI}" '
             f'alt="{escape(ui_text("NULLYSIS N mark"), quote=True)}"></div>'
-            f'<div class="launch-advisory-kicker">{escape(ui_text("A practical safety note"))} · '
-            f'{escape(ui_text(advisory["category"]))}</div>'
-            f'<h1 class="launch-advisory-heading" id="launch-advisory-heading">'
-            f'{escape(ui_text(advisory["heading"]))}</h1>'
-            f'<p class="launch-advisory-message">{escape(ui_text(advisory["message"]))}</p>'
-            f'<div class="launch-advisory-action"><div class="launch-advisory-action-label">'
-            f'{escape(ui_text("One useful step"))}</div>'
-            f'<p class="launch-advisory-action-copy">{escape(ui_text(advisory["action"]))}</p></div>'
+            f'{advisory_content}'
             f'<div class="launch-ai-assessment-notice"><h2>{escape(ui_text("UNDER DEVELOPMENT — AI ASSESSMENT NOTICE"))}</h2>'
             f'<p>{escape(ui_text("NULLYSIS is an evolving AI-assisted security tool. Its assessments are probabilistic and may be incomplete or inaccurate. A result should not be treated as a definitive determination that any message, link, or activity is safe or fraudulent. Always verify suspicious activity through official sources."))}</p></div>'
             f'{launch_advisory_reporting_markup(st.session_state.get("reporting_country", "IN"))}',
@@ -1832,10 +1837,7 @@ if "home_advisory" not in st.session_state:
     st.session_state["home_advisory"] = home_advisory
     st.session_state["home_advisory_dismissed"] = False
 advisory = st.session_state.get("home_advisory")
-launch_advisory_open = bool(
-    isinstance(advisory, dict)
-    and not st.session_state.get("home_advisory_dismissed", False)
-)
+launch_advisory_open = not st.session_state.get("home_advisory_dismissed", False)
 
 with st.container(key="brand_header"):
     left, right = st.columns([0.52, 3], vertical_alignment="center")
