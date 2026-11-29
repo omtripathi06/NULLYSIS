@@ -103,6 +103,64 @@ class ProductAppTests(unittest.TestCase):
         self.assertTrue(any(selected["heading"] in item.value for item in app.markdown))
         self.assertTrue(any(button.key == "continue_to_nullysis" for button in app.button))
 
+    def test_launch_popup_localizes_all_content_when_language_changes(self):
+        app = AppTest.from_file(str(ROOT / "app" / "app.py"), default_timeout=60).run()
+        self.assertFalse(app.exception)
+        selected = app.session_state["home_advisory"]
+        locale = json.loads((ROOT / "assets" / "locales" / "hi.json").read_text(encoding="utf-8"))
+        translations = locale["translations"]
+
+        app.segmented_control(key="advisory_language_selector").select("हिन्दी").run()
+        self.assertFalse(app.exception)
+        self.assertEqual(app.session_state["ui_language"], "हिन्दी")
+        popup = "\n".join(item.value for item in app.markdown if "launch-advisory-watermark" in item.value)
+        for source in ("A practical safety note", selected["category"], selected["heading"],
+                       selected["message"], "One useful step", selected["action"],
+                       "UNDER DEVELOPMENT — AI ASSESSMENT NOTICE",
+                       "NULLYSIS is an evolving AI-assisted security tool. Its assessments are probabilistic and may be incomplete or inaccurate. A result should not be treated as a definitive determination that any message, link, or activity is safe or fraudulent. Always verify suspicious activity through official sources.",
+                       "India’s official Cyber Crime Helpline", "Official reporting portal"):
+            self.assertIn(translations[source], popup)
+        self.assertIn("बंद करें", [button.label for button in app.button])
+        self.assertIn("NULLYSIS पर आगे बढ़ें", [button.label for button in app.button])
+
+        app.segmented_control(key="advisory_language_selector").select("English").run()
+        self.assertFalse(app.exception)
+        self.assertEqual(app.session_state["ui_language"], "English")
+        popup = "\n".join(item.value for item in app.markdown if "launch-advisory-watermark" in item.value)
+        for source in ("A practical safety note", selected["category"], selected["heading"],
+                       selected["message"], "One useful step", selected["action"],
+                       "UNDER DEVELOPMENT — AI ASSESSMENT NOTICE",
+                       "NULLYSIS is an evolving AI-assisted security tool. Its assessments are probabilistic and may be incomplete or inaccurate. A result should not be treated as a definitive determination that any message, link, or activity is safe or fraudulent. Always verify suspicious activity through official sources.",
+                       "India’s official Cyber Crime Helpline", "Official reporting portal"):
+            self.assertIn(source, popup)
+        self.assertIn("Close", [button.label for button in app.button])
+        self.assertIn("Continue to NULLYSIS", [button.label for button in app.button])
+
+    def test_home_advisory_rotation_displays_all_ten_loaded_entries(self):
+        data = json.loads((ROOT / "data" / "learning" / "home_advisories.json").read_text(encoding="utf-8"))
+        advisories = data["advisories"]
+        self.assertEqual(len(advisories), 10)
+        valid_ids = {item["id"] for item in advisories}
+        displayed_ids = []
+
+        st.cache_resource.clear()
+        try:
+            with patch("src.intelligence_v2.ui_presentation.secrets.choice", side_effect=lambda options: options[0]):
+                for _ in range(10):
+                    app = AppTest.from_file(str(ROOT / "app" / "app.py"), default_timeout=60).run()
+                    self.assertFalse(app.exception)
+                    selected = app.session_state["home_advisory"]
+                    self.assertIn(selected["id"], valid_ids)
+                    self.assertTrue(any(selected["heading"] in item.value for item in app.markdown))
+                    displayed_ids.append(selected["id"])
+                    app.button(key="continue_to_nullysis").click().run()
+                    self.assertFalse(app.exception)
+        finally:
+            st.cache_resource.clear()
+
+        self.assertEqual(len(set(displayed_ids)), 10)
+        self.assertEqual(set(displayed_ids), valid_ids)
+
     def test_hindi_feature_flag_restores_english_only_ui(self):
         with patch.dict(os.environ, {"NULLYSIS_ENABLE_HINDI_UI": "0"}):
             app = AppTest.from_file(str(ROOT / "app" / "app.py"), default_timeout=60).run()

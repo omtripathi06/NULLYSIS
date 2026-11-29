@@ -104,6 +104,12 @@ def sync_language_selection(widget_key: str) -> None:
     preserve_navigation_after_language_change()
 
 
+def sync_advisory_language_selection(widget_key: str) -> None:
+    """Refresh the app-level dialog title after changing its fragment language."""
+    sync_language_selection(widget_key)
+    st.rerun()
+
+
 def sync_country_selection(widget_key: str) -> None:
     st.session_state["reporting_country"] = st.session_state.get(
         widget_key, "IN"
@@ -1128,7 +1134,23 @@ def load_safety_guides():
 
 @st.cache_data(ttl=3600, show_spinner=False)
 def load_home_advisories():
-    return json.loads(HOME_ADVISORIES_PATH.read_text(encoding="utf-8"))["advisories"]
+    payload = json.loads(HOME_ADVISORIES_PATH.read_text(encoding="utf-8"))
+    advisories = payload.get("advisories") if isinstance(payload, dict) else None
+    if not isinstance(advisories, list) or not advisories:
+        raise ValueError("Home advisory data must contain a non-empty advisories list")
+
+    seen_ids = set()
+    required_fields = ("id", "category", "heading", "message", "action")
+    for index, advisory in enumerate(advisories):
+        if not isinstance(advisory, dict):
+            raise ValueError(f"Home advisory entry {index} must be an object")
+        if any(not isinstance(advisory.get(field), str) or not advisory[field].strip()
+               for field in required_fields):
+            raise ValueError(f"Home advisory entry {index} has missing or invalid fields")
+        if advisory["id"] in seen_ids:
+            raise ValueError(f"Home advisory entry {index} has a duplicate id")
+        seen_ids.add(advisory["id"])
+    return advisories
 
 
 @st.cache_resource(show_spinner=False)
@@ -1139,7 +1161,16 @@ def home_advisory_rotation_state():
 
 def choose_launch_advisory(advisories):
     rotation = home_advisory_rotation_state()
-    advisory = choose_home_advisory(advisories, previous_id=rotation.get("previous_id"))
+    rows = list(advisories or [])
+    previous_id = rotation.get("previous_id")
+    chooser = None
+    ids = [row.get("id") for row in rows if isinstance(row, dict)]
+    if previous_id in ids and len(rows) > 1:
+        next_id = ids[(ids.index(previous_id) + 1) % len(ids)]
+        chooser = lambda options: next(
+            (item for item in options if item.get("id") == next_id), options[0]
+        )
+    advisory = choose_home_advisory(rows, chooser=chooser, previous_id=previous_id)
     if advisory:
         rotation["previous_id"] = advisory.get("id")
     return advisory
@@ -1229,7 +1260,7 @@ def render_launch_advisory_content(advisory):
                 seed_selector_state(language_widget_key, "ui_language", "English")
                 st.segmented_control(
                     ui_text("Language"), options=("English", "हिन्दी"),
-                    key=language_widget_key, on_change=sync_language_selection,
+                    key=language_widget_key, on_change=sync_advisory_language_selection,
                     args=(language_widget_key,), label_visibility="collapsed",
                     help=ui_text("Language"), width="content",
                 )
