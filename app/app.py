@@ -104,12 +104,6 @@ def sync_language_selection(widget_key: str) -> None:
     preserve_navigation_after_language_change()
 
 
-def sync_advisory_language_selection(widget_key: str) -> None:
-    """Refresh the app-level dialog title after changing its fragment language."""
-    sync_language_selection(widget_key)
-    st.rerun()
-
-
 def sync_country_selection(widget_key: str) -> None:
     st.session_state["reporting_country"] = st.session_state.get(
         widget_key, "IN"
@@ -510,6 +504,16 @@ div.st-key-launch_advisory_card > div[data-testid="stVerticalBlock"] { gap: 1rem
 }
 .launch-advisory-brandline img { display: block; width: 70px; height: 56px; object-fit: contain; }
 .launch-advisory-brandline .gold-dot { color: var(--nullysis-gold); }
+.launch-advisory-dialog-heading {
+    position: relative;
+    z-index: 1;
+    margin: 0 0 16px;
+    color: var(--nullysis-forest);
+    font-family: 'Playfair Display', Georgia, serif;
+    font-size: clamp(22px, 3vw, 28px);
+    font-weight: 600;
+    line-height: 1.3;
+}
 .launch-advisory-watermark {
     position: absolute;
     width: min(78vw, 720px);
@@ -1238,7 +1242,7 @@ def navigate_to_tab(tab_label):
 
 
 def dismiss_home_advisory():
-    st.session_state["home_advisory_dismissed"] = True
+    st.session_state["home_advisory_panel_dismissed"] = True
 
 
 def dismiss_launch_advisory():
@@ -1248,7 +1252,7 @@ def dismiss_launch_advisory():
     st.rerun()
 
 
-@st.dialog(ui_text("A security note before you continue"), width="large", position="center", dismissible=False)
+@st.dialog("NULLYSIS", width="large", position="center", dismissible=False)
 def render_launch_advisory():
     with st.container(key="launch_advisory_overlay"):
         render_launch_advisory_content()
@@ -1264,7 +1268,7 @@ def render_launch_advisory_content():
                 seed_selector_state(language_widget_key, "ui_language", "English")
                 st.segmented_control(
                     ui_text("Language"), options=("English", "हिन्दी"),
-                    key=language_widget_key, on_change=sync_advisory_language_selection,
+                    key=language_widget_key, on_change=sync_language_selection,
                     args=(language_widget_key,), label_visibility="collapsed",
                     help=ui_text("Language"), width="content",
                 )
@@ -1299,6 +1303,8 @@ def render_launch_advisory_content():
             f'alt="" aria-hidden="true">'
             f'<div class="launch-advisory-brandline"><img src="{LOGO_SVG_DATA_URI}" '
             f'alt="{escape(ui_text("NULLYSIS N mark"), quote=True)}"></div>'
+            f'<div class="launch-advisory-dialog-heading">'
+            f'{escape(ui_text("A security note before you continue"))}</div>'
             f'<div class="launch-ai-assessment-notice"><h2>{escape(ui_text("UNDER DEVELOPMENT — AI ASSESSMENT NOTICE"))}</h2>'
             f'<p>{escape(ui_text("NULLYSIS is an evolving AI-assisted security tool. Its assessments are probabilistic and may be incomplete or inaccurate. A result should not be treated as a definitive determination that any message, link, or activity is safe or fraudulent. Always verify suspicious activity through official sources."))}</p></div>'
             f'{launch_advisory_reporting_markup(st.session_state.get("reporting_country", "IN"))}',
@@ -1885,7 +1891,7 @@ if "home_advisory" not in st.session_state:
         )
         home_advisory = None
     st.session_state["home_advisory"] = home_advisory
-st.session_state.setdefault("home_advisory_dismissed", False)
+st.session_state.setdefault("home_advisory_panel_dismissed", False)
 st.session_state.setdefault("launch_advisory_dismissed", False)
 advisory = st.session_state.get("home_advisory")
 launch_advisory_open = not st.session_state.get("launch_advisory_dismissed", False)
@@ -1957,7 +1963,7 @@ if launch_advisory_open:
 # =========================================================
 
 with home_tab:
-    if advisory and not launch_advisory_open and not st.session_state.get("home_advisory_dismissed", False):
+    if advisory and not launch_advisory_open and not st.session_state.get("home_advisory_panel_dismissed", False):
         render_home_advisory(advisory)
 
     animate_home_wordmark = (

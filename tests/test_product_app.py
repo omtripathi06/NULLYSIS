@@ -5,6 +5,7 @@ import tempfile
 import json
 import base64
 import re
+import html
 from unittest.mock import patch
 from pathlib import Path
 
@@ -36,7 +37,7 @@ class ProductAppTests(unittest.TestCase):
 
         self.assertFalse(app.exception)
         self.assertIsNone(app.session_state["home_advisory"])
-        self.assertFalse(app.session_state["home_advisory_dismissed"])
+        self.assertFalse(app.session_state["home_advisory_panel_dismissed"])
         self.assertTrue(any("Home advisory initialization failed" in row for row in captured.output))
         self.assertTrue(any("Traceback" in row for row in captured.output))
         self.assertTrue(any(button.key == "continue_to_nullysis" for button in app.button))
@@ -45,7 +46,7 @@ class ProductAppTests(unittest.TestCase):
         app.button(key="continue_to_nullysis").click().run()
         self.assertFalse(app.exception)
         self.assertTrue(app.session_state["launch_advisory_dismissed"])
-        self.assertFalse(app.session_state["home_advisory_dismissed"])
+        self.assertFalse(app.session_state["home_advisory_panel_dismissed"])
         self.assertFalse(any(button.key == "continue_to_nullysis" for button in app.button))
 
     def test_missing_advisory_file_does_not_block_startup(self):
@@ -79,7 +80,7 @@ class ProductAppTests(unittest.TestCase):
                 app = AppTest.from_file(str(ROOT / "app" / "app.py"), default_timeout=60).run()
             self.assertFalse(app.exception)
             self.assertIsNone(app.session_state["home_advisory"])
-            self.assertFalse(app.session_state["home_advisory_dismissed"])
+            self.assertFalse(app.session_state["home_advisory_panel_dismissed"])
         finally:
             st.cache_data.clear()
 
@@ -94,13 +95,17 @@ class ProductAppTests(unittest.TestCase):
         data = json.loads((ROOT / "data" / "learning" / "home_advisories.json").read_text(encoding="utf-8"))
         valid_ids = {item["id"] for item in data["advisories"]}
 
-        app = AppTest.from_file(str(ROOT / "app" / "app.py"), default_timeout=60).run()
+        app = AppTest.from_file(str(ROOT / "app" / "app.py"), default_timeout=60)
+        # Legacy sessions used this key for launch-popup dismissal. It must not
+        # suppress the separately managed homepage advisory after migration.
+        app.session_state["home_advisory_dismissed"] = True
+        app.run()
 
         self.assertFalse(app.exception)
         selected = app.session_state["home_advisory"]
         self.assertIsInstance(selected, dict)
         self.assertIn(selected["id"], valid_ids)
-        self.assertFalse(app.session_state["home_advisory_dismissed"])
+        self.assertFalse(app.session_state["home_advisory_panel_dismissed"])
         self.assertTrue(any(button.key == "continue_to_nullysis" for button in app.button))
         app.button(key="continue_to_nullysis").click().run()
         self.assertFalse(app.exception)
@@ -118,7 +123,8 @@ class ProductAppTests(unittest.TestCase):
         self.assertFalse(app.exception)
         self.assertEqual(app.session_state["ui_language"], "हिन्दी")
         popup = "\n".join(item.value for item in app.markdown if "launch-advisory-watermark" in item.value)
-        for source in ("UNDER DEVELOPMENT — AI ASSESSMENT NOTICE",
+        for source in ("A security note before you continue",
+                       "UNDER DEVELOPMENT — AI ASSESSMENT NOTICE",
                        "NULLYSIS is an evolving AI-assisted security tool. Its assessments are probabilistic and may be incomplete or inaccurate. A result should not be treated as a definitive determination that any message, link, or activity is safe or fraudulent. Always verify suspicious activity through official sources.",
                        "India’s official Cyber Crime Helpline", "Official reporting portal"):
             self.assertIn(translations[source], popup)
@@ -129,7 +135,8 @@ class ProductAppTests(unittest.TestCase):
         self.assertFalse(app.exception)
         self.assertEqual(app.session_state["ui_language"], "English")
         popup = "\n".join(item.value for item in app.markdown if "launch-advisory-watermark" in item.value)
-        for source in ("UNDER DEVELOPMENT — AI ASSESSMENT NOTICE",
+        for source in ("A security note before you continue",
+                       "UNDER DEVELOPMENT — AI ASSESSMENT NOTICE",
                        "NULLYSIS is an evolving AI-assisted security tool. Its assessments are probabilistic and may be incomplete or inaccurate. A result should not be treated as a definitive determination that any message, link, or activity is safe or fraudulent. Always verify suspicious activity through official sources.",
                        "India’s official Cyber Crime Helpline", "Official reporting portal"):
             self.assertIn(source, popup)
@@ -139,7 +146,7 @@ class ProductAppTests(unittest.TestCase):
         app.segmented_control(key="advisory_language_selector").select("हिन्दी").run()
         app.button(key="continue_to_nullysis").click().run()
         self.assertFalse(app.exception)
-        home_advisory = "\n".join(item.value for item in app.markdown if "security-advisory" in item.value)
+        home_advisory = html.unescape("\n".join(item.value for item in app.markdown if "security-advisory" in item.value))
         for source in ("SECURITY ADVISORY", selected["category"], selected["heading"],
                        selected["message"], "One useful step", selected["action"]):
             self.assertIn(translations[source], home_advisory)
@@ -147,7 +154,7 @@ class ProductAppTests(unittest.TestCase):
 
         app.segmented_control(key="header_language_selector").select("English").run()
         self.assertFalse(app.exception)
-        home_advisory = "\n".join(item.value for item in app.markdown if "security-advisory" in item.value)
+        home_advisory = html.unescape("\n".join(item.value for item in app.markdown if "security-advisory" in item.value))
         for source in ("SECURITY ADVISORY", selected["category"], selected["heading"],
                        selected["message"], "One useful step", selected["action"]):
             self.assertIn(source, home_advisory)
@@ -476,7 +483,7 @@ class ProductAppTests(unittest.TestCase):
         self.assertEqual(app.session_state["reporting_country"], "IN")
 
         app.button(key="dismiss_home_advisory").click().run()
-        self.assertTrue(app.session_state["home_advisory_dismissed"])
+        self.assertTrue(app.session_state["home_advisory_panel_dismissed"])
         self.assertTrue(app.session_state["launch_advisory_dismissed"])
         self.assertFalse(any(title in markdown.value for title in advisory_titles for markdown in app.markdown))
 
