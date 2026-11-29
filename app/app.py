@@ -1820,12 +1820,22 @@ def extract_text_from_image(uploaded_file, language_codes, allow_download=False)
 # HEADER
 # =========================================================
 
-advisory_rows = load_home_advisories()
 if "home_advisory" not in st.session_state:
-    st.session_state["home_advisory"] = choose_launch_advisory(advisory_rows)
+    try:
+        advisory_rows = load_home_advisories()
+        home_advisory = choose_launch_advisory(advisory_rows)
+    except Exception:
+        LOGGER.exception(
+            "Home advisory initialization failed; continuing without the optional advisory"
+        )
+        home_advisory = None
+    st.session_state["home_advisory"] = home_advisory
     st.session_state["home_advisory_dismissed"] = False
 advisory = st.session_state.get("home_advisory")
-launch_advisory_open = bool(advisory and not st.session_state.get("home_advisory_dismissed", False))
+launch_advisory_open = bool(
+    isinstance(advisory, dict)
+    and not st.session_state.get("home_advisory_dismissed", False)
+)
 
 with st.container(key="brand_header"):
     left, right = st.columns([0.52, 3], vertical_alignment="center")

@@ -8,6 +8,7 @@ import re
 from unittest.mock import patch
 from pathlib import Path
 
+import streamlit as st
 from streamlit.testing.v1 import AppTest
 from src.intelligence_v2.ocr import cached_ocr_languages
 
@@ -26,6 +27,74 @@ def reporting_selector_key(app):
 
 
 class ProductAppTests(unittest.TestCase):
+    def test_advisory_selection_failure_is_logged_and_does_not_block_startup(self):
+        with patch(
+            "src.intelligence_v2.ui_presentation.choose_home_advisory",
+            side_effect=TypeError("simulated advisory selection failure"),
+        ), self.assertLogs(level="ERROR") as captured:
+            app = AppTest.from_file(str(ROOT / "app" / "app.py"), default_timeout=60).run()
+
+        self.assertFalse(app.exception)
+        self.assertIsNone(app.session_state["home_advisory"])
+        self.assertFalse(app.session_state["home_advisory_dismissed"])
+        self.assertTrue(any("Home advisory initialization failed" in row for row in captured.output))
+        self.assertTrue(any("Traceback" in row for row in captured.output))
+
+    def test_missing_advisory_file_does_not_block_startup(self):
+        original_read_text = Path.read_text
+
+        def fail_for_advisory_file(path, *args, **kwargs):
+            if path.name == "home_advisories.json":
+                raise FileNotFoundError("simulated missing advisory file")
+            return original_read_text(path, *args, **kwargs)
+
+        st.cache_data.clear()
+        try:
+            with patch.object(Path, "read_text", fail_for_advisory_file), self.assertLogs(level="ERROR"):
+                app = AppTest.from_file(str(ROOT / "app" / "app.py"), default_timeout=60).run()
+            self.assertFalse(app.exception)
+            self.assertIsNone(app.session_state["home_advisory"])
+        finally:
+            st.cache_data.clear()
+
+    def test_empty_advisory_data_does_not_block_startup(self):
+        original_read_text = Path.read_text
+
+        def return_empty_advisories(path, *args, **kwargs):
+            if path.name == "home_advisories.json":
+                return '{"advisories": []}'
+            return original_read_text(path, *args, **kwargs)
+
+        st.cache_data.clear()
+        try:
+            with patch.object(Path, "read_text", return_empty_advisories):
+                app = AppTest.from_file(str(ROOT / "app" / "app.py"), default_timeout=60).run()
+            self.assertFalse(app.exception)
+            self.assertIsNone(app.session_state["home_advisory"])
+            self.assertFalse(app.session_state["home_advisory_dismissed"])
+        finally:
+            st.cache_data.clear()
+
+    def test_unrelated_startup_errors_are_not_swallowed_by_advisory_fallback(self):
+        with patch("streamlit.tabs", side_effect=TypeError("simulated unrelated failure")):
+            app = AppTest.from_file(str(ROOT / "app" / "app.py"), default_timeout=60).run()
+
+        self.assertTrue(app.exception)
+        self.assertIn("simulated unrelated failure", str(app.exception[0].message))
+
+    def test_advisory_startup_loads_real_data_and_initializes_the_launch_notice(self):
+        data = json.loads((ROOT / "data" / "learning" / "home_advisories.json").read_text(encoding="utf-8"))
+        valid_ids = {item["id"] for item in data["advisories"]}
+
+        app = AppTest.from_file(str(ROOT / "app" / "app.py"), default_timeout=60).run()
+
+        self.assertFalse(app.exception)
+        selected = app.session_state["home_advisory"]
+        self.assertIsInstance(selected, dict)
+        self.assertIn(selected["id"], valid_ids)
+        self.assertFalse(app.session_state["home_advisory_dismissed"])
+        self.assertTrue(any(selected["heading"] in item.value for item in app.markdown))
+
     def test_hindi_feature_flag_restores_english_only_ui(self):
         with patch.dict(os.environ, {"NULLYSIS_ENABLE_HINDI_UI": "0"}):
             app = AppTest.from_file(str(ROOT / "app" / "app.py"), default_timeout=60).run()
