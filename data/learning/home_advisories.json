@@ -1,15 +1,75 @@
 {
   "schema_version": 1,
   "advisories": [
-    {"id":"phishing","category":"PHISHING & LINKS","heading":"Read the full address before you tap","message":"Unexpected account alerts can lead to copied sign-in pages; open the organisation’s official app or type its address yourself."},
-    {"id":"otp","category":"OTP SAFETY","heading":"Keep one-time codes to yourself","message":"A real bank or support agent will not need you to read out an OTP, PIN or password to stop a problem."},
-    {"id":"upi","category":"UPI REQUESTS","heading":"A collect request asks you to pay","message":"Check the recipient and amount before approving any UPI request; scanning a QR code does not receive money."},
-    {"id":"jobs","category":"FAKE JOBS","heading":"Do not pay to unlock a job","message":"Pause if a recruiter asks for a joining, training or task deposit, and verify the employer through its official careers page."},
-    {"id":"apk","category":"APK SAFETY","heading":"Do not install an APK from a message","message":"Unexpected apps and remote-access tools can expose your screen and accounts; install only from a trusted official store."},
-    {"id":"banking","category":"BANKING & KYC","heading":"Verify KYC warnings independently","message":"Do not use a message link or share a code to prevent account closure; call the bank using its official app or card."},
-    {"id":"parcel","category":"PARCEL NOTICES","heading":"Check delivery fees at the source","message":"Small customs or redelivery charges can lead to card theft; verify tracking in the courier’s official app or website."},
-    {"id":"investment","category":"INVESTMENT SCAMS","heading":"Treat guaranteed returns as a warning","message":"Early displayed gains can be used to prompt larger deposits; verify the provider and withdrawal terms before investing."},
-    {"id":"diversion","category":"PAYMENT DIVERSION","heading":"Confirm changed payment details by phone","message":"Before paying a new account or QR code, confirm the change through a separate contact you already trust."},
-    {"id":"evidence","category":"EVIDENCE & REPORTING","heading":"Keep the original evidence","message":"Save messages, sender details, timestamps and transaction references, then report through an official authority or your bank."}
+    {
+      "id": "upi-collect",
+      "category": "UPI & PAYMENT SCAMS",
+      "heading": "A UPI collect request asks you to pay.",
+      "message": "A UPI collect request asks you to send money. Scanning a QR code or approving an unexpected collect request can authorise a payment from your account.",
+      "action": "Check the recipient and amount. Decline any request you did not initiate."
+    },
+    {
+      "id": "bank-kyc",
+      "category": "BANKING & KYC",
+      "heading": "Verify bank KYC warnings independently.",
+      "message": "Messages threatening account closure can lead to copied banking pages. A message link is not a safe way to verify a warning.",
+      "action": "Open your bank’s official app or call the number printed on your card."
+    },
+    {
+      "id": "phishing-links",
+      "category": "PHISHING & LINKS",
+      "heading": "Check the web address before signing in.",
+      "message": "Unexpected alerts can lead to copied websites. A familiar logo does not confirm that a page belongs to the real organisation.",
+      "action": "Type the organisation’s known address yourself or use its official app."
+    },
+    {
+      "id": "otp-pin-cvv",
+      "category": "OTP, PIN & CVV",
+      "heading": "Keep codes and card security details private.",
+      "message": "Scammers may use an OTP, PIN, password or CVV to attempt payments or account access. Do not read these details to a caller.",
+      "action": "End the conversation and contact the bank through its official app or card number."
+    },
+    {
+      "id": "digital-arrest",
+      "category": "DIGITAL ARREST & IMPERSONATION",
+      "heading": "Do not let a threatening call rush you.",
+      "message": "A caller impersonating an official may demand secrecy, money or a video call. A threat on a call does not verify the caller’s identity.",
+      "action": "End the call. Verify the claim using contact details from the agency’s official website."
+    },
+    {
+      "id": "fake-jobs",
+      "category": "FAKE JOBS",
+      "heading": "Do not pay a fee to unlock a job.",
+      "message": "An unexpected joining, training or task fee is a reason to pause and verify the employer and offer.",
+      "action": "Check the employer’s official careers site before sharing documents or money."
+    },
+    {
+      "id": "parcel-courier",
+      "category": "PARCEL & COURIER SCAMS",
+      "heading": "Verify parcel charges with the delivery company.",
+      "message": "Unexpected customs or redelivery messages can direct you to copied payment pages.",
+      "action": "Check tracking in the courier’s official app or website before paying."
+    },
+    {
+      "id": "investment-trading",
+      "category": "INVESTMENT & TRADING SCAMS",
+      "heading": "Treat guaranteed returns as a reason to pause.",
+      "message": "Claims of guaranteed profit do not verify an investment. Pressure to deposit quickly can make it harder to check the offer.",
+      "action": "Verify the provider and terms through relevant official sources before transferring money."
+    },
+    {
+      "id": "fake-support",
+      "category": "FAKE CUSTOMER CARE",
+      "heading": "Find customer support through an official source.",
+      "message": "A search result or unsolicited caller may point to a fake support number or ask you to install remote-access software.",
+      "action": "Use the organisation’s official app or website. Do not install an app at a caller’s request."
+    },
+    {
+      "id": "social-account-takeover",
+      "category": "SOCIAL MEDIA IMPERSONATION",
+      "heading": "Verify urgent requests from social accounts.",
+      "message": "A copied or taken-over profile may ask friends for money or sign-in codes by using a familiar name and photo.",
+      "action": "Contact the person through another known channel and use the platform’s official recovery process."
+    }
   ]
 }

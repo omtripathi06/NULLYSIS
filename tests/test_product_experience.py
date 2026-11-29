@@ -120,12 +120,14 @@ class ProductPresentationTests(unittest.TestCase):
         advisories = data["advisories"]
         self.assertEqual(len(advisories), 10)
         self.assertEqual(len({item["id"] for item in advisories}), 10)
-        self.assertTrue(all(item.get("category") and item.get("heading") and item.get("message") for item in advisories))
+        self.assertTrue(all(item.get("category") and item.get("heading") and item.get("message") and item.get("action") for item in advisories))
         self.assertEqual({item["category"] for item in advisories}, {
-            "PHISHING & LINKS", "OTP SAFETY", "UPI REQUESTS", "FAKE JOBS", "APK SAFETY",
-            "BANKING & KYC", "PARCEL NOTICES", "INVESTMENT SCAMS", "PAYMENT DIVERSION", "EVIDENCE & REPORTING",
+            "UPI & PAYMENT SCAMS", "BANKING & KYC", "PHISHING & LINKS", "OTP, PIN & CVV",
+            "DIGITAL ARREST & IMPERSONATION", "FAKE JOBS", "PARCEL & COURIER SCAMS",
+            "INVESTMENT & TRADING SCAMS", "FAKE CUSTOMER CARE", "SOCIAL MEDIA IMPERSONATION",
         })
         self.assertIs(choose_home_advisory(advisories, chooser=lambda items: items[-1]), advisories[-1])
+        self.assertIsNot(choose_home_advisory(advisories, chooser=lambda items: items[0], previous_id=advisories[0]["id"]), advisories[0])
         self.assertEqual(choose_home_advisory([], chooser=lambda items: None), None)
 
 

@@ -34,11 +34,15 @@ def official_reporting_search_url(country_name):
     return "https://www.google.com/search?" + urlencode({"q": query})
 
 
-def choose_home_advisory(advisories, chooser=None):
-    """Choose a single advisory for this Streamlit session."""
+def choose_home_advisory(advisories, chooser=None, previous_id=None):
+    """Choose one advisory, avoiding the previous choice when possible."""
     options = list(advisories or [])
     if not options:
         return None
+    if previous_id and len(options) > 1:
+        alternatives = [item for item in options if item.get("id") != previous_id]
+        if alternatives:
+            options = alternatives
     return (chooser or secrets.choice)(options)
 
 

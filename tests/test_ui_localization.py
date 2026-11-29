@@ -54,7 +54,7 @@ class UiLocalizationTests(unittest.TestCase):
 
         advisories = json.loads((ROOT / "data" / "learning" / "home_advisories.json").read_text(encoding="utf-8"))
         for advisory in advisories["advisories"]:
-            for key in ("category", "heading", "message"):
+            for key in ("category", "heading", "message", "action"):
                 self.assertTrue(catalog.get(advisory[key]), f"Advisory field lacks Hindi translation: {advisory[key]}")
 
         for verdict in ("BENIGN", "SPAM", "SUSPICIOUS", "FRAUD", "INSUFFICIENT EVIDENCE"):
